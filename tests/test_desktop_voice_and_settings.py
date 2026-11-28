@@ -31,6 +31,12 @@ if str(PROJECT_ROOT) not in sys.path:
 from apps.desktop_companion.chassis_renderer import apply_raina_accent_tint, render_pose_set
 from apps.desktop_companion.computer_control import RainaComputerController, safe_calculate
 from apps.desktop_companion.database_store import RainaDatabase
+from apps.desktop_companion.mobile_bridge import (
+    DISCOVERY_MAGIC,
+    DISCOVERY_PORT,
+    SERVICE_WORKER_JS,
+    build_standalone_ios_html,
+)
 from apps.desktop_companion.robot_window import RainaDesktopRobot, STATE_COLORS
 from apps.desktop_companion.system_bridge import REPETITIVE_INTRO_RE, RainaSystemBridge, select_response_style
 from apps.desktop_companion.voice_engine import (
@@ -247,6 +253,27 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
             finally:
                 bridge.shutdown()
                 db.close()
+
+    def test_09_standalone_mobile_and_shared_wifi_discovery_contract(self) -> None:
+        self.assertEqual(DISCOVERY_PORT, 8767)
+        self.assertEqual(DISCOVERY_MAGIC, b"RAINA_DISCOVER_V1")
+        self.assertIn("raina-standalone-ios", SERVICE_WORKER_JS)
+
+        html = build_standalone_ios_html(b"\x89PNG\r\n\x1a\n")
+        self.assertIn("data:image/png;base64,", html)
+        self.assertIn("standaloneReply(", html)
+        self.assertIn("checkSharedWifi(", html)
+        self.assertNotIn("Enter your PC IP", html)
+
+        android_wifi = (
+            PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina" / "WifiPeerDiscovery.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("TRANSPORT_WIFI", android_wifi)
+        self.assertIn("RAINA_DISCOVER_V1", android_wifi)
+
+        ios_wifi = (PROJECT_ROOT / "apps" / "ios_companion" / "RainaIOSApp" / "WifiPeerSync.swift").read_text(encoding="utf-8")
+        self.assertIn("requiredInterfaceType: .wifi", ios_wifi)
+        self.assertIn("RAINA_DISCOVER_V1", ios_wifi)
 
 
 if __name__ == "__main__":

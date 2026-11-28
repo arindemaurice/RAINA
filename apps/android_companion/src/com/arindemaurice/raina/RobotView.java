@@ -17,17 +17,10 @@ import java.io.InputStream;
 import java.util.HashMap;
 
 /**
- * Hardware-accelerated RAINA Robot Stage View (All 7 Formats, 100% Visible on Android 8-15).
+ * Hardware-accelerated RAINA Robot Stage View with All 7 Formats & 7 Expressive Visual States.
  * Author: Arinde Maurice
  *
- * Format IDs:
- *   0 = RAINA Classic (3D animated walk/stand/think/sit/sleep sprites)
- *   1 = RAINA Hover-Pod (3D glossy floating cosmic pod image)
- *   2 = RAINA Bipedal Companion (3D articulated chibi image)
- *   3 = RAINA Cyber-Analyst (3D obsidian thinker + holographic HUD image)
- *   4 = Vector Hover-Pod (4-zone custom shell/trim/eyes/core)
- *   5 = Vector Bipedal (4-zone custom shell/trim/eyes/core)
- *   6 = Vector Cyber-Analyst (4-zone custom shell/trim/eyes/core)
+ * Visual States: idle, listening, thinking, speaking, executing, interrupted, error.
  */
 public class RobotView extends View {
     public int shell = Color.parseColor("#F6F9FF");
@@ -35,6 +28,7 @@ public class RobotView extends View {
     public int eyes = Color.parseColor("#4DF7FF");
     public int core = Color.parseColor("#7B61FF");
     public int format = 0; // Default: RAINA Classic
+    public String visualState = "idle";
     public boolean talking = false;
     public boolean thinking = false;
     public boolean walking = false;
@@ -46,7 +40,6 @@ public class RobotView extends View {
 
     public RobotView(Context c) {
         super(c);
-        // Keep hardware acceleration ENABLED so large high-DPI phone views NEVER blank out!
     }
 
     public Bitmap getThumbnail(int fmt, int px) {
@@ -65,7 +58,7 @@ public class RobotView extends View {
 
     private String assetForFormat(int fmt, float t) {
         if (fmt == 0) {
-            if (thinking) return "raina_think.png";
+            if (thinking || "thinking".equals(visualState)) return "raina_think.png";
             if (walking) {
                 int step = ((int) (t * 4.5f)) % 4;
                 return step == 0 ? "raina_walk_a.png" : (step == 2 ? "raina_walk_b.png" : "raina_stand.png");
@@ -88,6 +81,16 @@ public class RobotView extends View {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private int stateColor() {
+        if ("listening".equals(visualState)) return Color.parseColor("#38BDF8");
+        if ("thinking".equals(visualState) || thinking) return Color.parseColor("#818CF8");
+        if ("speaking".equals(visualState) || talking) return Color.parseColor("#34D399");
+        if ("executing".equals(visualState)) return Color.parseColor("#FBBF24");
+        if ("interrupted".equals(visualState)) return Color.parseColor("#FB923C");
+        if ("error".equals(visualState)) return Color.parseColor("#F87171");
+        return eyes;
     }
 
     private void applyHueFilter(Paint paint) {
@@ -120,25 +123,33 @@ public class RobotView extends View {
         float t = (System.currentTimeMillis() - start) / 1000f;
         float cx = w * 0.5f, cy = h * 0.48f;
         float minDim = Math.min(w, h);
+        int stCol = stateColor();
 
-        // Luminous cyber-stage aura behind the robot so EVERY robot (even dark obsidian) pops vividly!
         p.setStyle(Paint.Style.FILL);
-        p.setShader(new RadialGradient(
-                cx, cy, minDim * 0.46f,
-                (core & 0x00FFFFFF) | 0x44000000,
-                0x00000000,
-                Shader.TileMode.CLAMP
-        ));
+        p.setShader(new RadialGradient(cx, cy, minDim * 0.46f, (stCol & 0x00FFFFFF) | 0x44000000, 0x00000000, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, minDim * 0.46f, p);
         p.setShader(null);
 
-        // Ground neon holo ring
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(Math.max(3f, minDim * 0.008f));
-        p.setColor(eyes);
-        p.setAlpha(185);
-        float hw = minDim * (0.28f + 0.02f * (float) Math.sin(t * 1.6f));
+        p.setColor(stCol);
+        p.setAlpha(200);
+        float hw = minDim * (0.28f + 0.02f * (float) Math.sin(t * 1.8f));
         c.drawOval(new RectF(cx - hw, h * 0.92f - 9, cx + hw, h * 0.92f + 9), p);
+
+        if ("listening".equals(visualState)) {
+            float sonar = (t * 0.85f) % 1.0f;
+            float sw = hw * (1.0f + sonar * 0.65f);
+            p.setAlpha((int) (200 * (1f - sonar)));
+            c.drawOval(new RectF(cx - sw, h * 0.92f - 14, cx + sw, h * 0.92f + 14), p);
+        } else if ("executing".equals(visualState)) {
+            p.setAlpha(235);
+            p.setStrokeWidth(Math.max(4f, minDim * 0.01f));
+            float rEx = minDim * 0.36f;
+            float ang = (t * 160f) % 360f;
+            c.drawArc(new RectF(cx - rEx, cy - rEx, cx + rEx, cy + rEx), ang, 100f, false, p);
+            c.drawArc(new RectF(cx - rEx, cy - rEx, cx + rEx, cy + rEx), (ang + 180f) % 360f, 100f, false, p);
+        }
         p.setAlpha(255);
         p.setStyle(Paint.Style.FILL);
 
@@ -159,7 +170,7 @@ public class RobotView extends View {
         float availW = w * 0.86f;
         float availH = h * 0.84f;
         float scale = Math.min(availW / b.getWidth(), availH / b.getHeight());
-        if (talking) {
+        if (talking || "speaking".equals(visualState)) {
             scale *= (1.0f + 0.035f * (float) Math.abs(Math.sin(t * 9.0f)));
         }
         float dw = b.getWidth() * scale;
@@ -172,7 +183,7 @@ public class RobotView extends View {
         bp.setAlpha((t % 4.4f) > 4.24f ? 210 : 255);
 
         c.save();
-        if (thinking) {
+        if (thinking || "thinking".equals(visualState)) {
             c.rotate(2.8f * (float) Math.sin(t * 1.5f), left + dw * 0.5f, top + dh * 0.5f);
         }
         c.drawBitmap(b, null, new RectF(left, top, left + dw, top + dh), bp);

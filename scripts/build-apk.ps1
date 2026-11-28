@@ -39,7 +39,7 @@ python -c "import os, pathlib; from PIL import Image; im=Image.open(os.environ['
 
 & "$($bt.FullName)\aapt2.exe" compile --dir "$out\res" -o "$out\res.zip"; if ($LASTEXITCODE) { throw "aapt2 compile" }
 & "$($bt.FullName)\aapt2.exe" link -I $jar --manifest "$app\AndroidManifest.xml" -o "$out\base.apk" "$out\res.zip" `
-   -A "$app\assets" --min-sdk-version 26 --target-sdk-version 34 --version-code 6 --version-name 0.5.1; if ($LASTEXITCODE) { throw "aapt2 link" }
+   -A "$app\assets" --min-sdk-version 26 --target-sdk-version 34 --version-code 7 --version-name 1.0.0; if ($LASTEXITCODE) { throw "aapt2 link" }
 
 $srcs = Get-ChildItem "$app\src" -Recurse -Filter *.java | ForEach-Object FullName
 & "$jbr\javac.exe" --release 11 -encoding UTF-8 -classpath $jar -d "$out\classes" $srcs; if ($LASTEXITCODE) { throw "javac" }
@@ -57,9 +57,12 @@ if (-not (Test-Path $ks)) {
   & "$jbr\keytool.exe" -genkeypair -keystore $ks -alias raina -keyalg RSA -keysize 2048 -validity 10000 `
     -storepass rainarelease -keypass rainarelease -dname "CN=Arinde Maurice, O=Arinde Maurice, OU=RAINA" | Out-Null
 }
-$apk = Join-Path $dist "RAINA-Mobile-0.5.0.apk"
+$apk100 = Join-Path $dist "RAINA-Mobile-1.0.0.apk"
+$apk050 = Join-Path $dist "RAINA-Mobile-0.5.0.apk"
 & "$($bt.FullName)\apksigner.bat" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
-   --ks $ks --ks-key-alias raina --ks-pass pass:rainarelease --key-pass pass:rainarelease --out $apk "$out\aligned.apk"; if ($LASTEXITCODE) { throw "apksigner" }
-& "$($bt.FullName)\apksigner.bat" verify --verbose $apk
-(Get-FileHash $apk -Algorithm SHA256).Hash.ToLower() + "  RAINA-Mobile-0.5.0.apk" | Set-Content (Join-Path $dist "SHA256SUMS.txt")
-Get-Item $apk | Select-Object Name, @{n="MB";e={[math]::Round($_.Length/1MB,2)}}
+   --ks $ks --ks-key-alias raina --ks-pass pass:rainarelease --key-pass pass:rainarelease --out $apk100 "$out\aligned.apk"; if ($LASTEXITCODE) { throw "apksigner" }
+& "$($bt.FullName)\apksigner.bat" verify --verbose $apk100
+Copy-Item $apk100 $apk050 -Force
+$h = (Get-FileHash $apk100 -Algorithm SHA256).Hash.ToLower()
+@("$h  RAINA-Mobile-1.0.0.apk", "$h  RAINA-Mobile-0.5.0.apk") | Set-Content (Join-Path $dist "SHA256SUMS.txt")
+Get-Item $apk100, $apk050 | Select-Object Name, @{n="MB";e={[math]::Round($_.Length/1MB,2)}}

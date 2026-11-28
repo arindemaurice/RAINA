@@ -40,8 +40,9 @@
 | `voice/` | Audio capture, VAD, wake word, offline STT, TTS, `<15ms` barge-in |
 | `robot/` | 7 RAINA chassis formats, 7-zone custom colors, `.rainapkg` profiles |
 | `platform/` | Capability matrix, offline BM25 RAG, file intelligence, OS discovery, learning cache |
-| `apps/desktop_companion/` | Interactive Windows desktop robot, warm `llama-server` bridge, 8 styles & Settings panel |
-| `apps/android_companion/` | Native signed Android companion APK (`RAINA-Mobile-1.0.0.apk`) |
+| `apps/desktop_companion/` | Interactive Windows desktop robot, warm `llama-server` bridge, UDP `8767` Wi-Fi beacon, 8 styles & Settings |
+| `apps/android_companion/` | Standalone offline Android app + automatic shared-Wi-Fi sync (`dist/android/RAINA-Mobile-1.0.0.apk`) |
+| `apps/ios_companion/` | Standalone offline SwiftUI iOS app (`.ipa` via GitHub Actions + instant offline `dist/ios/RAINA-iOS-Standalone.html`) |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [INSTALLATION.md](INSTALLATION.md), [OFFLINE_MODE.md](OFFLINE_MODE.md), [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md), [CUSTOMISATION.md](CUSTOMISATION.md), [VOICE_SYSTEM.md](VOICE_SYSTEM.md), [AUTOMATION.md](AUTOMATION.md), [BUILD_GUIDE.md](BUILD_GUIDE.md), [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [CHANGELOG.md](CHANGELOG.md), and [ROADMAP.md](ROADMAP.md).
 

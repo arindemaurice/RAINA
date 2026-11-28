@@ -1,0 +1,42 @@
+name: RAINA
+options:
+  bundleIdPrefix: com.arindemaurice
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    PRODUCT_NAME: RAINA
+    PRODUCT_BUNDLE_IDENTIFIER: com.arindemaurice.raina.ios
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "6"
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  RAINA:
+    type: application
+    platform: iOS
+    sources:
+      - path: RainaIOSApp
+        excludes:
+          - Info.plist
+      - path: ../../robot/appearance/assets/raina_stand.png
+        buildPhase: resources
+      - path: ../../robot/appearance/assets/raina_walk_a.png
+        buildPhase: resources
+      - path: ../../robot/appearance/assets/raina_walk_b.png
+        buildPhase: resources
+      - path: ../../robot/appearance/assets/raina_think.png
+        buildPhase: resources
+      - path: ../../robot/appearance/assets/raina_sit.png
+        buildPhase: resources
+      - path: ../../robot/appearance/assets/raina_sleep.png
+        buildPhase: resources
+      - path: ../../robot/appearance/photo/photo_hover_pod.png
+        buildPhase: resources
+      - path: ../../robot/appearance/photo/photo_bipedal.png
+        buildPhase: resources
+      - path: ../../robot/appearance/photo/photo_analyst.png
+        buildPhase: resources
+    info:
+      path: RainaIOSApp/Info.plist
