@@ -1,0 +1,16 @@
+[package]
+name = "raina-robot"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "RAINA Stage 4 Robot Appearance, Animation State Machine, Expressions, Personalities & Profile Import/Export — Author: Arinde Maurice"
+
+[lib]
+name = "raina_robot"
+path = "src/lib.rs"
+
+[dependencies]
+raina-ai = { path = "../ai" }
+raina-voice = { path = "../voice" }

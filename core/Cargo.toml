@@ -1,0 +1,21 @@
+[package]
+name = "raina-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "RAINA Stage 3 Autonomous Agent Engine (13-State Machine, Planner, Permissions, Verification, Recovery) — Author: Arinde Maurice"
+
+[lib]
+name = "raina_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "raina-agent"
+path = "src/bin/raina_agent_cli.rs"
+
+[dependencies]
+raina-hardware = { path = "../hardware" }
+raina-ai = { path = "../ai" }
+raina-platform = { path = "../platform" }

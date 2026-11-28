@@ -1,0 +1,16 @@
+[package]
+name = "raina-voice"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "RAINA Stage 5 Voice & Conversation Engine (whisper.cpp, Piper, Silero VAD, openWakeWord, <15ms Barge-In) — Author: Arinde Maurice"
+
+[lib]
+name = "raina_voice"
+path = "src/lib.rs"
+
+[[bin]]
+name = "raina-voice"
+path = "src/bin/raina_voice_cli.rs"

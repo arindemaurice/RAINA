@@ -1,0 +1,12 @@
+[package]
+name = "raina-hardware"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Real OS hardware telemetry (CPU, ISA, RAM, GPU/VRAM, Storage) for RAINA — Author: Arinde Maurice"
+
+[lib]
+name = "raina_hardware"
+path = "src/lib.rs"

@@ -1,0 +1,4 @@
+# RAINA Cargo Configuration
+# Disables incremental session directory churn so OneDrive sync never locks target/ files on Windows.
+[build]
+incremental = false

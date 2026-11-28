@@ -1,0 +1,127 @@
+{
+  "schema_version": "1.0.0",
+  "author": "Arinde Maurice",
+  "project": "RAINA",
+  "allow_unlimited_user_palettes": true,
+  "color_picker_modes": ["hex", "rgb", "hsl", "hsv_wheel", "screen_eyedropper"],
+  "surface_finishes": ["gloss_pearl", "brushed_titanium", "matte_stealth", "cosmic_nebula"],
+  "chassis_formats": [
+    {
+      "id": "astra_hover_pod",
+      "name": "Astra Hover-Pod",
+      "default_palette": "celestial_pearl",
+      "reference_image": "robot/appearance/references/chassis_01_hover_pod.jpg",
+      "features": ["anti_gravity_hover", "capsule_hands", "crescent_led_visor", "nebula_hull", "thruster_plume"]
+    },
+    {
+      "id": "aero_bipedal_chibi",
+      "name": "Aero Bipedal Companion",
+      "default_palette": "aero_titanium",
+      "reference_image": "robot/appearance/references/chassis_02_bipedal_companion.jpg",
+      "features": ["articulated_legs", "three_finger_hands", "ring_led_eyes", "arc_reactor_chest"]
+    },
+    {
+      "id": "obsidian_cyber_analyst",
+      "name": "Cyber-Analyst Thinker",
+      "default_palette": "obsidian_cyber_sage",
+      "reference_image": "robot/appearance/references/chassis_03_stealth_analyst.jpg",
+      "features": ["seated_and_standing_poses", "sculpted_3d_eyelids", "orb_chest_core", "floating_holo_hud"]
+    }
+  ],
+  "built_in_palettes": [
+    {
+      "id": "celestial_pearl",
+      "name": "Celestial Pearl",
+      "finish": "cosmic_nebula",
+      "zones": {
+        "primary_shell": "#F6F9FF",
+        "secondary_trim": "#1A2352",
+        "visor_glass": "#070B19",
+        "eye_glow": "#56F8FF",
+        "core_aura": "#7B61FF",
+        "holo_hud": "#4DF7FF",
+        "emotive_accent": "#DF7EFF"
+      }
+    },
+    {
+      "id": "aero_titanium",
+      "name": "Aero Titanium",
+      "finish": "brushed_titanium",
+      "zones": {
+        "primary_shell": "#E6EDF5",
+        "secondary_trim": "#4A6680",
+        "visor_glass": "#0B1017",
+        "eye_glow": "#2AF5FF",
+        "core_aura": "#00D9F5",
+        "holo_hud": "#38E8FF",
+        "emotive_accent": "#64DFDF"
+      }
+    },
+    {
+      "id": "obsidian_cyber_sage",
+      "name": "Obsidian Cyber-Sage",
+      "finish": "matte_stealth",
+      "zones": {
+        "primary_shell": "#1B1E26",
+        "secondary_trim": "#2F3542",
+        "visor_glass": "#090C12",
+        "eye_glow": "#38E8FF",
+        "core_aura": "#B54CFF",
+        "holo_hud": "#2CEAA3",
+        "emotive_accent": "#9D4EDD"
+      }
+    },
+    {
+      "id": "solaris_sovereign",
+      "name": "Solaris Sovereign",
+      "finish": "gloss_pearl",
+      "zones": {
+        "primary_shell": "#F5E6C8",
+        "secondary_trim": "#1F242D",
+        "visor_glass": "#0D0E12",
+        "eye_glow": "#FFB703",
+        "core_aura": "#FB8500",
+        "holo_hud": "#FFD166",
+        "emotive_accent": "#FF9F1C"
+      }
+    },
+    {
+      "id": "emerald_biosynth",
+      "name": "Emerald Bio-Synth",
+      "finish": "matte_stealth",
+      "zones": {
+        "primary_shell": "#1E2623",
+        "secondary_trim": "#344E41",
+        "visor_glass": "#08120E",
+        "eye_glow": "#00F59B",
+        "core_aura": "#10B981",
+        "holo_hud": "#34D399",
+        "emotive_accent": "#6EE7B7"
+      }
+    },
+    {
+      "id": "crimson_nova",
+      "name": "Crimson Nova",
+      "finish": "gloss_pearl",
+      "zones": {
+        "primary_shell": "#F8FAFC",
+        "secondary_trim": "#D90429",
+        "visor_glass": "#11090D",
+        "eye_glow": "#FF4D6D",
+        "core_aura": "#EF233C",
+        "holo_hud": "#FF758F",
+        "emotive_accent": "#FFB3C1"
+      }
+    }
+  ],
+  "state_reactive_defaults": {
+    "enabled_by_default": true,
+    "states": {
+      "listening": "#00F0FF",
+      "reasoning": "#B54CFF",
+      "executing": "#FFB703",
+      "interrupted": "#FFFFFF",
+      "warning": "#FF4D6D"
+    }
+  }
+}

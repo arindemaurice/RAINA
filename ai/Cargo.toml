@@ -1,0 +1,19 @@
+[package]
+name = "raina-ai"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "RAINA Local AI Inference Engine (llama.cpp, GGUF manager, hardware profiler, GBNF tool calling) — Author: Arinde Maurice"
+
+[lib]
+name = "raina_ai"
+path = "src/lib.rs"
+
+[[bin]]
+name = "raina-ai"
+path = "src/bin/raina_ai_cli.rs"
+
+[dependencies]
+raina-hardware = { path = "../hardware" }

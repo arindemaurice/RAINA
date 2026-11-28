@@ -1,0 +1,19 @@
+[package]
+name = "raina-setup"
+version = "0.5.0"
+edition = "2021"
+authors = ["Arinde Maurice"]
+description = "RAINA native Windows installer - Author: Arinde Maurice"
+license = "LicenseRef-Arinde-Maurice"
+
+[[bin]]
+name = "RAINA-Setup"
+path = "src/main.rs"
+
+# Standalone: not part of the main workspace (needs payload/RAINA-payload.zip to compile).
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

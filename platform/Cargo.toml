@@ -1,0 +1,16 @@
+[package]
+name = "raina-platform"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "RAINA Stages 6-8 Cross-Platform OS Integration, Duplicate/Large File Scanner, Offline BM25 RAG & Feedback Cache — Author: Arinde Maurice"
+
+[lib]
+name = "raina_platform"
+path = "src/lib.rs"
+
+[dependencies]
+raina-hardware = { path = "../hardware" }
+raina-ai = { path = "../ai" }
