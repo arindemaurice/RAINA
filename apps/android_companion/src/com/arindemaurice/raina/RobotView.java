@@ -17,11 +17,11 @@ import java.io.InputStream;
 import java.util.HashMap;
 
 /**
- * Hardware-accelerated RAINA + RYNA Robot Stage View (All 7 Formats, 100% Visible on Android 8-15).
+ * Hardware-accelerated RAINA Robot Stage View (All 7 Formats, 100% Visible on Android 8-15).
  * Author: Arinde Maurice
  *
  * Format IDs:
- *   0 = Original RYNA (3D animated walk/stand/think/sit/sleep sprites)
+ *   0 = RAINA Classic (3D animated walk/stand/think/sit/sleep sprites)
  *   1 = RAINA Hover-Pod (3D glossy floating cosmic pod image)
  *   2 = RAINA Bipedal Companion (3D articulated chibi image)
  *   3 = RAINA Cyber-Analyst (3D obsidian thinker + holographic HUD image)
@@ -34,7 +34,7 @@ public class RobotView extends View {
     public int trim = Color.parseColor("#1A2352");
     public int eyes = Color.parseColor("#4DF7FF");
     public int core = Color.parseColor("#7B61FF");
-    public int format = 0; // Default: Original RYNA!
+    public int format = 0; // Default: RAINA Classic
     public boolean talking = false;
     public boolean thinking = false;
     public boolean walking = false;
@@ -65,12 +65,12 @@ public class RobotView extends View {
 
     private String assetForFormat(int fmt, float t) {
         if (fmt == 0) {
-            if (thinking) return "ryna_think.png";
+            if (thinking) return "raina_think.png";
             if (walking) {
                 int step = ((int) (t * 4.5f)) % 4;
-                return step == 0 ? "ryna_walk_a.png" : (step == 2 ? "ryna_walk_b.png" : "ryna_stand.png");
+                return step == 0 ? "raina_walk_a.png" : (step == 2 ? "raina_walk_b.png" : "raina_stand.png");
             }
-            return "ryna_stand.png";
+            return "raina_stand.png";
         }
         if (fmt == 1) return "photo_hover_pod.png";
         if (fmt == 2) return "photo_bipedal.png";

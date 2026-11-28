@@ -37,7 +37,7 @@ for pkg in ('faster_whisper', 'ctranslate2', 'tokenizers', 'sounddevice', 'pystr
     except Exception:
         pass
 
-icon_path = os.path.join(root, 'robot', 'appearance', 'assets', 'ryna_icon.ico')
+icon_path = os.path.join(root, 'robot', 'appearance', 'assets', 'raina_icon.ico')
 icon_arg = [icon_path] if os.path.isfile(icon_path) else None
 
 a = Analysis(

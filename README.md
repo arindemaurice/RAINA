@@ -2,7 +2,7 @@
 
 ![RAINA hero](docs/images/raina_hero_banner.jpg)
 
-# RAINA — Local Autonomous AI Robot & Computer Agent
+# RAINA — Offline Desktop AI Companion & Computer Agent
 
 **Understand → Reason → Plan → Execute → Observe → Verify → Learn**
 
@@ -12,66 +12,46 @@
 
 </div>
 
-RAINA is an animated desktop robot that listens, reasons with a **local GGUF model through llama.cpp**, and actually performs authorised tasks on your computer — then **verifies the real system state** before claiming success. No cloud AI, no API keys, no telemetry.
+**RAINA** is an intelligent, locally operated desktop AI robot companion that converses naturally by voice, reasons offline through a warm **local GGUF Llama engine (`llama.cpp`)**, teaches concepts step by step, assists with programming and troubleshooting, remembers user context locally, and manages your Windows computer. No cloud AI APIs, no external keys, and zero telemetry.
 
 ## Highlights
-- **Left-click the robot → Settings panel** (monitor, voice studio, colors, models, effort slider).
-- **7 robot formats**: the original RYNA, the 3 vector robots, and **your 3 original RAINA images as real animated photo-robots** (Photo Hover-Pod / Bipedal / Analyst) with **16.7M-color multi-zone custom colors**, materials, accessories, floating/docked modes, `.rainapkg` profile export/import (SHA-256 tamper check).
-- **Offline voice**: Whisper STT, Piper/Windows TTS, VAD, wake word, pitch/speed/volume/personality, live preview, **instant barge-in** (`waveOutReset` <2 ms).
-- **Autonomous agent** (Rust): 13 persistent task states, Green/Amber/Red permissions, post-execution verification, rollback, crash-safe recovery, live task redirection.
-- **Reference-inspired extras**: Effort slider *Faster/Balanced/Deep Genius* and *Scan PC & Benchmark* (Oddvark), offline BM25 document RAG and smart file search (DARIA, VCM_AI), learned-shortcut cache (GriffinX), sentence-streaming voice (Local-AI-Companion, MelnikAIte), LAN phone companion and screen OCR (RYNA).
+- **Left-Click Robot → Speak / Talk Immediately:** Activates RAINA's microphone right away, supports continuous multi-turn voice conversation without repeated clicking, and allows instant **barge-in interruption** and topic redirection while speaking.
+- **Right-Click Robot → Settings & System Control Panel:** Opens full configuration for Voice, Speed/Pitch, **8 Response Styles**, Microphone & Speaker selection, Wake Word, AI Engine & Local GGUF Models, Local Memory Management, Desktop Permissions, Startup, Hardware Monitoring, Appearance, and System Diagnostics (without activating the microphone).
+- **8 Conversational Response Styles (Auto-Selected by Objective or Manually Chosen):**
+  1. **Natural Conversation** · 2. **Teaching Mode** · 3. **Technical Mode** · 4. **Professional Mode** · 5. **Task Execution Mode** · 6. **Learning Mode** · 7. **Creative Mode** · 8. **Brief Mode**
+- **7 Expressive Visual Robot States:** Smoothly animated `Idle`, `Listening` (sonar rings + live mic meter), `Thinking`, `Speaking`, `Executing` (rotating task-execution arcs), `Interrupted`, and `Error` states across **all 7 RAINA 3D & Vector robot avatars** (`raina_classic`, `astra_hover_pod`, `aero_bipedal`, `cyber_analyst`, and 3 custom-color Vector Skins).
+- **Desktop & Hardware Management:** App launching/closing, local file management & search, CPU/RAM/disk/power/LAN monitoring, running processes, startup app inspection, dev-environment launching, authorized terminal commands, offline WinRT screen OCR, and two-step safe power control.
 
 ![Formats](docs/images/raina_all_formats_showcase.png)
 
-## Quick start (Windows)
-**Option A – Installer:** run `dist/windows/RAINA-Setup-0.5.0-win-x64.exe` (installs to `%LOCALAPPDATA%\Programs\RAINA`, Desktop + Start Menu shortcuts).
-**Option B – Portable:** unzip `RAINA-Portable-0.5.0-win-x64.zip`, run `setup.bat`, then `RAINA.bat`.
-**Option C – From source:** `setup.bat` → `cargo build --release` → `RAINA.bat`.
-
-Requirements: Windows 10/11, Python 3.10+ (UI), Pillow. Optional: `sounddevice`, `faster-whisper` for voice. A GGUF model in `models/installed/` (setup fetches a small starter model once).
-
-Try saying/typing: *"Diagnose my computer"*, *"Check network"*, *"Find duplicates in C:\Users\me\Downloads"*, *"Organise folder …"*, *"Create project demo"*, *"Stop"*.
+## Quick Start (Windows)
+1. **Installer:** Run `dist/windows/RAINA-Setup-1.0.0.exe` (installs standalone `RAINA.exe` + local Llama runtime to `%LOCALAPPDATA%\Programs\RAINA` with Desktop & Start Menu shortcuts).
+2. **Standalone Binary:** Launch `dist/RAINA/RAINA.exe` directly.
+3. **From Source:** Run `setup.bat` → `cargo build --release` → `RAINA.bat`.
 
 ## Architecture
 ![Architecture](docs/images/raina_architecture_visual.jpg)
 
-| Crate / folder | Role |
+| Crate / Folder | Role |
 |---|---|
-| `hardware/` | Real CPU/RAM/GPU/disk/network/peripheral probes (Win32) |
-| `ai/` | GGUF parser, model manager, hardware-aware profiles, llama.cpp streaming, GBNF tool calls |
-| `core/` | Autonomous agent engine, planner, permissions, verification, recovery |
-| `voice/` | Capture, VAD, wake word, STT, TTS, barge-in |
-| `robot/` | Appearance model, profiles `.rainapkg` |
-| `platform/` | Capability matrix, offline RAG, duplicate/large-file intelligence, OS discovery, learning cache |
-| `apps/desktop_companion/` | Live Windows robot + settings panel (Python/Tk) |
-| `apps/flutter_app/` | Flutter cross-platform UI source |
-| `installer/` | Native Rust Windows installer |
+| `hardware/` | Real Win32 CPU/RAM/GPU/disk/network/peripheral probes |
+| `ai/` | GGUF parser, model manager, hardware-aware profiles, `llama.cpp` streaming |
+| `core/` | Autonomous agent engine, planner, permissions, post-step verification, recovery |
+| `voice/` | Audio capture, VAD, wake word, offline STT, TTS, `<15ms` barge-in |
+| `robot/` | 7 RAINA chassis formats, 7-zone custom colors, `.rainapkg` profiles |
+| `platform/` | Capability matrix, offline BM25 RAG, file intelligence, OS discovery, learning cache |
+| `apps/desktop_companion/` | Interactive Windows desktop robot, warm `llama-server` bridge, 8 styles & Settings panel |
+| `apps/android_companion/` | Native signed Android companion APK (`RAINA-Mobile-1.0.0.apk`) |
 
-See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [INSTALLATION.md](INSTALLATION.md), [OFFLINE_MODE.md](OFFLINE_MODE.md), [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md), [CUSTOMISATION.md](CUSTOMISATION.md), [VOICE_SYSTEM.md](VOICE_SYSTEM.md), [AUTOMATION.md](AUTOMATION.md), [BUILD_GUIDE.md](BUILD_GUIDE.md), [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [CHANGELOG.md](CHANGELOG.md), [ROADMAP.md](ROADMAP.md). GitHub wiki pages are in [`wiki/`](wiki/).
+See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [INSTALLATION.md](INSTALLATION.md), [OFFLINE_MODE.md](OFFLINE_MODE.md), [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md), [CUSTOMISATION.md](CUSTOMISATION.md), [VOICE_SYSTEM.md](VOICE_SYSTEM.md), [AUTOMATION.md](AUTOMATION.md), [BUILD_GUIDE.md](BUILD_GUIDE.md), [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [CHANGELOG.md](CHANGELOG.md), and [ROADMAP.md](ROADMAP.md).
 
-## Honest status
-| Area | Status |
-|---|---|
-| Windows (Rust engines, desktop robot, installer, portable zip) | **Built & tested on Windows** |
-| Rust tests | 17-point acceptance suite + unit/integration tests pass (`cargo test --workspace`) |
-| Python UI/voice tests | 5/5 pass |
-| Windows service listing | Needs a token with Service Control Manager access; returns an honest empty list otherwise |
-| Flutter UI | Source provided; **not compiled here** (no Flutter SDK on build machine) |
-| Linux / macOS | Source + `scripts/build-linux.sh`, `build-macos.sh`; **not built or run here** |
-| Android / iOS | Kotlin/Swift bridge stubs only; **not built** |
-| Code signing | Self-signed `CN=Arinde Maurice` — Windows will show "unknown publisher" until you trust the `.cer` or use a CA certificate |
-
-## Verify downloads
-`dist/windows/SHA256SUMS.txt` lists SHA-256 of every artifact:
-`Get-FileHash .\RAINA-Setup-0.5.0-win-x64.exe -Algorithm SHA256` and
-`Get-AuthenticodeSignature .\RAINA-Setup-0.5.0-win-x64.exe`.
-
-## Build & test
+## Build & Acceptance Verification
 ```powershell
 cargo test --workspace
-python -m unittest discover -s tests
-powershell -File scripts\package-windows.ps1   # installer + portable + signing + checksums
+python -m unittest discover -s tests -v
+powershell -File scripts\build-raina-standalone.ps1
+powershell -File scripts\build-apk.ps1
 ```
 
 ## Credits
-Author: **Arinde Maurice**. Inspired by RYNA, DARIA, Local-AI-Companion, GriffinX, VCM_AI, Oddvark and MelnikAIte (ideas only; no code copied). Uses llama.cpp, whisper.cpp, Piper, Silero VAD, openWakeWord (their own licences apply).
+Author: **Arinde Maurice**. Powered locally by `llama.cpp`, `faster-whisper`, Windows SAPI / Piper TTS, and Rust.

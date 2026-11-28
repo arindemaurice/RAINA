@@ -1,42 +1,44 @@
-# RAINA: Voice Customisation & Conversation System Specification
+# RAINA: Voice Interaction, 8-Style Prosody & Conversation System Specification
 
 **Author:** Arinde Maurice  
-**Lineage:** Upgraded from RYNA's warm SAPI + offline Whisper pipeline to RAINA's full local neural + native multi-engine voice studio.
+**Architecture:** 100% Offline Voice Pipeline (`faster-whisper` STT + Persistent Warm Windows SAPI / Piper Neural TTS + `<15ms` Barge-In)
 
 ---
 
-## 1. Left-Click Robot → Voice & Appearance Settings Workflow
+## 1. Desktop Mouse & Voice Interaction Workflow
 
-Per user design requirement:
-- **Left-Click on RAINA Robot (`<ButtonRelease-1>` without drag):** Immediately opens (or brings to front) the **RAINA Monitor, Voice & Custom Color Settings Panel** right beside RAINA on the desktop.
+- **Left-Click on RAINA (`<ButtonRelease-1>` without drag):** Immediately activates RAINA's microphone (`<40ms`), displays the **Listening** sonar animation + live audio meter, processes speech offline, answers using natural contextual speech, and continues listening for follow-up turns without requiring repeated clicks. Clicking (or speaking) while RAINA is talking triggers immediate **barge-in interruption** and redirects her to your new objective.
+- **Right-Click on RAINA (`<Button-3>`):** Opens the **RAINA Settings & System Control Panel** without activating the microphone.
 - **Drag RAINA (`<B1-Motion>`):** Smoothly repositions RAINA anywhere on screen and saves `(x, y)` to local SQLite.
-- **Talk / Interrupt Triggers:**
-  1. **Floating Bubble `🎤 Talk` Pill** (or **Right-Click on RAINA**): Immediately wakes RAINA, greets/listens, or triggers `<15ms` barge-in interruption if RAINA is currently speaking or thinking!
-  2. **Wake Word (`"Hey RAINA"` / user-customisable)** & **Continuous Hands-Free Mode**.
-  3. **`Esc` Key** or **`Stop / Interrupt`** button in the Settings Panel.
 
 ---
 
-## 2. Full Offline Voice Customisation Parameters
+## 2. Conversational Response Styles (Section 3)
 
-Every voice parameter is stored per user profile in local SQLite (`voice_profiles`) and takes effect **immediately** (including a live **`🔊 Preview Voice`** button in the Settings Panel):
+RAINA automatically selects an appropriate conversational style based on the user's objective (when `response.auto_style` is enabled) or lets the user switch manually via voice or Settings:
+
+1. **Natural Conversation:** Casual, warm, natural personal assistant dialogue.
+2. **Teaching Mode:** Step-by-step explanations with intuition and concrete examples.
+3. **Technical Mode:** Detailed technical explanations, code examples, and systematic troubleshooting.
+4. **Professional Mode:** Clear, structured, executive-ready professional communication.
+5. **Task Execution Mode:** Focused on understanding commands, executing PC actions, and reporting outcomes.
+6. **Learning Mode:** Interactive study guidance with retention check-ins and saved learning context.
+7. **Creative Mode:** Brainstorming, fresh angles, and creative problem-solving.
+8. **Brief Mode:** Short, direct 1–2 sentence answers.
+
+---
+
+## 3. Full Offline Voice & Audio Device Parameters
+
+Every parameter is persisted in local SQLite (`settings` / `.rainapkg` profiles) and takes effect immediately:
 
 | Parameter | Range / Options | Technical Implementation (100% Offline) |
 | :--- | :--- | :--- |
-| **Synthesis Engine (`voice.engine`)** | `piper_neural` (Piper ONNX), `windows_sapi` (Warm `<20ms` SAPI5 + Windows OneCore Natural Voices) | Rust/Native audio bridge auto-discovers local `.onnx` Piper models in `models/voices/` AND all installed Windows SAPI / OneCore voices (`Registry` + `System.Speech`). |
-| **Voice Identity (`voice.selected_voice`)** | All installed local female/male voices + custom `.onnx` packs | Instant hot-swap via `VOICE:<name>` command on the persistent speaker worker or `--model <voice.onnx>` in Piper. |
-| **Pitch (`voice.pitch`)** | `-10` to `+10` semitone steps (`0` = natural) | Applied in SAPI via W3C SSML `<prosody pitch="+Nst">...</prosody>` / `<pitch middle="N"/>`, and in Piper/DSP via sample-rate / formant-preserving pitch shift. |
-| **Speaking Speed (`voice.speech_speed`)** | `0.5x` to `2.0x` (`1.0x` = calm natural pace) | Mapped to SAPI `Rate` (`-8..+8`) + SSML `rate`, and in Piper to `--length_scale` (`1.0 / speed`). |
-| **Volume (`voice.volume`)** | `0%` to `100%` (default `95%`) | Applied directly to synthesis output gain (`$s.Volume` / PCM sample multiplier) independent of master OS volume. |
-| **Tone & Personality (`voice.personality`)** | `Calm`, `Friendly`, `Professional`, `Playful`, `Serious`, `Technical`, `Energetic`, `Quiet`, `Custom` | Adjusts both **prosody presets** (subtle pitch/cadence modulation) AND the **`llama.cpp` system persona directive** without altering core task safety. |
-| **Language & Accent (`voice.language`)** | Auto-detected per installed voice culture (`en-US`, `en-GB`, etc.) + `whisper.cpp` language code | Matches STT language hint and TTS culture tag. |
-| **Custom Pronunciation (`voice.pronunciations`)** | Local dictionary (e.g., `"RAINA" -> "Ray-nuh"`, `"GGUF" -> "G G U F"`) | Applied in text normaliser before TTS synthesis so technical names are pronounced naturally. |
-
----
-
-## 3. Offline Speech Recognition & Immediate Barge-In Stack
-
-1. **Primary Offline Neural STT:** `whisper.cpp` (`ggml-tiny.en.bin` / `ggml-base.en.bin` in `models/voices/`) with adaptive ambient noise-floor calibration and live partial dictation updates in the floating `YOU SPOKE` bubble above RAINA.
-2. **Zero-Download Offline Fallback STT (Windows Built-In):** `System.Speech.Recognition.SpeechRecognitionEngine` (100% offline Windows desktop dictation grammar) so voice recognition works out-of-the-box even before a Whisper model file is installed.
-3. **VAD & Wake Word:** Adaptive RMS + `Silero VAD` speech-onset detection + `openWakeWord` local phrase detector.
-4. **Immediate `<15ms` Interruption:** Speaking or clicking `🎤 Talk` while RAINA is talking flushes the persistent audio output queue (`SpeakAsyncCancelAll()` / PCM ring-buffer drop) AND triggers `CancellationToken::cancel()` on `llama.cpp` simultaneously.
+| **Voice Identity (`voice.selected_voice`)** | Installed Windows SAPI / OneCore voices + local `.onnx` Piper neural models | Hot-swapped via `VOICE:<name>` on the persistent warm synthesis worker. |
+| **Microphone (`voice.mic_device`)** | Enumerated real input devices via `sounddevice` | Routed directly to `sounddevice.InputStream(device=mic_idx)` for STT and barge-in VAD. |
+| **Speaker (`voice.speaker_device`)** | Enumerated real output speakers/headphones | Default speaker uses warm `SpeakSsmlAsync`; custom speaker synthesizes SSML WAV to memory/temp and plays directly to `sounddevice` output `spk_idx`. |
+| **Pitch (`voice.pitch`)** | `-10` to `+10` semitones | Applied via W3C SSML `<prosody pitch="...">` combined with active Response Style prosody. |
+| **Speaking Speed (`voice.speech_speed`)** | `0.6x` to `1.8x` | Applied via W3C SSML `<prosody rate="...">`. |
+| **Volume (`voice.volume`)** | `0%` to `100%` | Applied to synthesis output gain independent of master OS volume. |
+| **Wake Word (`voice.wake_word`)** | Default `"Hey RAINA"` (user-configurable) | Local phrase configuration + continuous follow-up listening toggle. |
+| **Phonetic Identity** | Always **RAINA** (`"Rayna"` phonetics) | Whisper `initial_prompt` biases STT toward `"RAINA"` and normalizes phonetic near-misses; speech normalizer ensures crisp `"RAINA"` pronunciation. |

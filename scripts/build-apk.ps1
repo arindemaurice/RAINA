@@ -26,7 +26,7 @@ for n in ['photo_hover_pod', 'photo_bipedal', 'photo_analyst']:
     im = Image.open(root / 'robot' / 'appearance' / 'photo' / f'{n}.png').convert('RGBA')
     im.thumbnail((520, 520), Image.Resampling.LANCZOS)
     im.save(ad / f'{n}.png', optimize=True)
-for n in ['ryna_stand', 'ryna_walk_a', 'ryna_walk_b', 'ryna_think', 'ryna_sit', 'ryna_sleep']:
+for n in ['raina_stand', 'raina_walk_a', 'raina_walk_b', 'raina_think', 'raina_sit', 'raina_sleep']:
     im = Image.open(root / 'robot' / 'appearance' / 'assets' / f'{n}.png').convert('RGBA')
     im.thumbnail((520, 520), Image.Resampling.LANCZOS)
     im.save(ad / f'{n}.png', optimize=True)
@@ -34,7 +34,7 @@ for n in ['ryna_stand', 'ryna_walk_a', 'ryna_walk_b', 'ryna_think', 'ryna_sit', 
 
 # App launcher icon
 Copy-Item (Join-Path $app "res") $out -Recurse -Force
-$env:AGY_ICON_SRC = Join-Path $root "robot\appearance\assets\ryna_head.png"
+$env:AGY_ICON_SRC = Join-Path $root "robot\appearance\assets\raina_head.png"
 python -c "import os, pathlib; from PIL import Image; im=Image.open(os.environ['AGY_ICON_SRC']).convert('RGBA'); im.thumbnail((192,192)); c=Image.new('RGBA',(192,192),(6,13,25,255)); c.paste(im,((192-im.width)//2,(192-im.height)//2),im); d=pathlib.Path(r'$out\res\mipmap-xxhdpi'); d.mkdir(parents=True,exist_ok=True); c.save(d/'ic_launcher.png')"
 
 & "$($bt.FullName)\aapt2.exe" compile --dir "$out\res" -o "$out\res.zip"; if ($LASTEXITCODE) { throw "aapt2 compile" }

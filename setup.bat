@@ -50,10 +50,10 @@ dir /b "models\installed\*.gguf" >nul 2>nul
 if errorlevel 1 ( echo   No GGUF model yet - put any .gguf file in models\installed\ ) else ( echo   OK - model present )
 
 echo [6/6] Creating Desktop shortcut ...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $p=Join-Path ([Environment]::GetFolderPath('Desktop')) 'RAINA.lnk'; $s=$w.CreateShortcut($p); $s.TargetPath='wscript.exe'; $s.Arguments='\"%~dp0Start-RAINA.vbs\"'; $s.WorkingDirectory='%~dp0'; $ic='%~dp0robot\appearance\assets\ryna_icon.ico'; if(Test-Path $ic){$s.IconLocation=$ic}; $s.Save()"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $p=Join-Path ([Environment]::GetFolderPath('Desktop')) 'RAINA.lnk'; $s=$w.CreateShortcut($p); $s.TargetPath='wscript.exe'; $s.Arguments='\"%~dp0Start-RAINA.vbs\"'; $s.WorkingDirectory='%~dp0'; $ic='%~dp0robot\appearance\assets\raina_icon.ico'; if(Test-Path $ic){$s.IconLocation=$ic}; $s.Save()"
 
 echo.
-echo  Setup complete. Launch with RAINA.bat  (Left-click the robot = Settings).
+echo  Setup complete. Launch with RAINA.bat  (Left-click = Talk, Right-click = Settings).
 choice /m "Launch RAINA now"
 if not errorlevel 2 call RAINA.bat
 endlocal

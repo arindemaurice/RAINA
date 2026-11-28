@@ -1,10 +1,20 @@
-"""RAINA Transparent Walking Desktop Robot (`apps/desktop_companion/robot_window.py`).
+"""RAINA Intelligent Interactive Desktop Robot (`apps/desktop_companion/robot_window.py`).
 
 Author: Arinde Maurice
-Incorporates 100% of updated RYNA v1.0.0 (`assistant-repo`) visual polish & autonomous desktop behavior,
-upgraded with all 7 selectable robots (Original RYNA + 3 RAINA 3D Image Robots + 3 Vector Skins),
-custom colors, Chassis Hue shift, offline `llama.cpp` reasoning, due reminder alerts, `pystray` tray,
-and automatic Wi-Fi Mobile Companion bridge.
+Mouse & Voice Interaction Architecture:
+  - LEFT-CLICK on RAINA  -> Immediately activates microphone & starts natural voice conversation
+                            (supports instant barge-in interruption, topic redirection, and continuous follow-up turns!).
+  - RIGHT-CLICK on RAINA -> Opens the RAINA Settings & System Management Panel (never activates microphone!).
+  - DRAG RAINA           -> Moves her smoothly anywhere on your desktop.
+
+Visual Robot States (Smoothly Interpolated at 30 FPS):
+  - idle        : Normal animated breathing / walking / sitting appearance
+  - listening   : Concentric sonar rings + live microphone meter
+  - thinking    : Hand-on-temple pose + orbiting indigo thought dots
+  - speaking    : Animated voice aura + lip/visor pulse
+  - executing   : Rotating task-execution ring while performing local PC operations
+  - interrupted : Crisp amber pulse ring when speech/task is stopped or redirected
+  - error       : Crimson alert aura when a problem needs attention
 """
 
 from __future__ import annotations
@@ -27,7 +37,7 @@ from apps.desktop_companion.mobile_bridge import LocalMobileCompanionServer
 from apps.desktop_companion.runtime_paths import resolve_asset_dir
 from apps.desktop_companion.settings_panel import RainaSettingsMonitorWindow
 from apps.desktop_companion.system_bridge import RainaSystemBridge
-from apps.desktop_companion.voice_engine import RainaVoiceManager
+from apps.desktop_companion.voice_engine import RESPONSE_STYLES, RainaVoiceManager
 
 TRANSPARENT_KEY = "#010203"
 BG_BUBBLE = "#07101f"
@@ -41,19 +51,38 @@ STATE_COLORS: dict[str, str] = {
     "listening": "#38bdf8",
     "thinking": "#818cf8",
     "speaking": "#34d399",
-    "working": "#60a5fa",
-    "waiting": "#fbbf24",
-    "sleeping": "#60a5fa",
+    "executing": "#fbbf24",
     "interrupted": "#fb923c",
     "error": "#f87171",
+    "sleeping": "#60a5fa",
+    "waiting": "#fbbf24",
 }
 
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
-GREETING_PROMPT = "I'm here. What would you like me to help you with?"
+
+
+def _hex_to_rgb(hx: str) -> tuple[int, int, int]:
+    c = hx.lstrip("#")
+    if len(c) == 6:
+        try:
+            return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16))
+        except ValueError:
+            pass
+    return (34, 211, 238)
+
+
+def _lerp_hex(c1: str, c2: str, t: float) -> str:
+    k = max(0.0, min(1.0, t))
+    r1, g1, b1 = _hex_to_rgb(c1)
+    r2, g2, b2 = _hex_to_rgb(c2)
+    return "#{:02x}{:02x}{:02x}".format(
+        int(r1 + (r2 - r1) * k),
+        int(g1 + (g2 - g1) * k),
+        int(b1 + (b2 - b1) * k),
+    )
 
 
 def time_of_day_weights(hour: int) -> tuple[str, list[tuple[str, float]]]:
-    """Return (period_label, weighted idle actions) based on local hour (0-23)."""
     h = int(hour) % 24
     if h >= 22 or h < 6:
         return "NIGHT", [("sleep", 0.80), ("sit", 0.20)]
@@ -91,7 +120,7 @@ class RainaDesktopRobot:
         self.assets_dir = resolve_asset_dir()
         if not self.assets_dir.is_dir():
             self.assets_dir = project_root / "robot" / "appearance" / "assets"
-        self.head_png = self.assets_dir / "ryna_head.png"
+        self.head_png = self.assets_dir / "raina_head.png"
 
         self.db = RainaDatabase(project_root / "database" / "raina.db")
         self.voice = RainaVoiceManager(self.db, project_root)
@@ -101,7 +130,9 @@ class RainaDesktopRobot:
         self.last_reply = ""
 
         s = self.db.get_all_settings()
-        self.robot_format = str(s.get("robot.format", "ryna_classic"))
+        self.robot_format = str(s.get("robot.format", "raina_classic"))
+        if "ryna" in self.robot_format.lower():
+            self.robot_format = "raina_classic"
         self.accessory = str(s.get("robot.accessory", "none"))
         self.material = str(s.get("robot.material", "cosmic_nebula"))
         self.position_mode = str(s.get("robot.position_mode", "floating"))
@@ -110,8 +141,7 @@ class RainaDesktopRobot:
         self.alpha = float(s.get("robot.transparency", 0.98))
         self.always_on_top = bool(s.get("robot.always_on_top", True))
         self.walk_enabled = bool(s.get("robot.walk_enabled", True))
-        self.left_click_settings = bool(s.get("robot.left_click_settings", True))
-        self.continuous_voice = str(s.get("voice.mode", "push_to_talk")) == "continuous"
+        self.continuous_session = bool(s.get("voice.continuous_session", True))
 
         self.accent_color = str(s.get("desktop.accent_color", "original"))
         self.chassis_hue_shift = int(s.get("desktop.chassis_hue_shift", 0))
@@ -129,6 +159,12 @@ class RainaDesktopRobot:
         self.walk_speed = 2.5
         self.manual_pose: str | None = None
 
+        # Smooth visual state transition trackers (Section 8)
+        self._rendered_accent = CYAN
+        self._smooth_y = 0.0
+        self._transient_state: str | None = None
+        self._transient_until = 0.0
+
         period_now, _ = time_of_day_weights(datetime.now().hour)
         if period_now == "NIGHT":
             self.current_action = "sleep"
@@ -140,7 +176,8 @@ class RainaDesktopRobot:
 
         self.is_listening = False
         self.is_generating = False
-        self.is_greeting = False
+        self.is_executing = False
+        self.conversation_active = False
         self._drag_x = 0
         self._drag_y = 0
         self._dragged = False
@@ -149,7 +186,7 @@ class RainaDesktopRobot:
         self._nav_done_event: threading.Event | None = None
         self._nav_speed = 34.0
         self._next_reminder_check = time.monotonic() + 3.0
-        self._bubble_hide_at = time.monotonic() + 10.0
+        self._bubble_hide_at = time.monotonic() + 9.0
         self._settings_panel: RainaSettingsMonitorWindow | None = None
         self._tray_icon: Any = None
         self._summon_win: tk.Toplevel | None = None
@@ -193,14 +230,14 @@ class RainaDesktopRobot:
         self._poses: dict[str, ImageTk.PhotoImage] = {}
         self._rebuild_sprites()
 
-        # Left-click & Right-click bindings + Escape instant interrupt
+        # Section 4: LEFT-CLICK = Speak/Talk! RIGHT-CLICK = Settings Panel ONLY!
         self.canvas.bind("<ButtonPress-1>", self._on_press)
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release_left)
         self.canvas.bind("<Button-3>", self._on_right_click)
         self.root.bind("<Escape>", lambda _e: self.interrupt_now())
 
-        # --- 2. Floating Dictation, Live State Badge & Response Bubble Above RAINA ---
+        # --- 2. Floating Conversation & Status Bubble Directly Above RAINA ---
         self.bubble = tk.Toplevel(self.root)
         self.bubble.overrideredirect(True)
         self.bubble.configure(bg=self._ui_accent_hex())
@@ -214,7 +251,7 @@ class RainaDesktopRobot:
         self._wave_lbl = tk.Label(top, text="●", fg=self._ui_accent_hex(), bg=BG_BUBBLE, font=("Segoe UI", 9, "bold"))
         self._wave_lbl.pack(side="left", padx=(0, 4))
         tk.Label(top, text="RAINA", fg=TEXT_MAIN, bg=BG_BUBBLE, font=("Segoe UI", 9, "bold")).pack(side="left")
-        self._state_lbl = tk.Label(top, text="READY", fg=CYAN_SOFT, bg=BG_BUBBLE, font=("Segoe UI", 7, "bold"))
+        self._state_lbl = tk.Label(top, text="IDLE", fg=CYAN_SOFT, bg=BG_BUBBLE, font=("Segoe UI", 7, "bold"))
         self._state_lbl.pack(side="left", padx=(6, 0))
 
         tk.Button(
@@ -227,16 +264,16 @@ class RainaDesktopRobot:
         ).pack(side="right")
 
         self._dict_box = tk.Frame(self._bframe, bg=BG_DICTATION, highlightbackground="#1e4976", highlightthickness=1, padx=7, pady=4)
-        self._dict_hdr = tk.Label(self._dict_box, text="YOU SPOKE", fg="#38bdf8", bg=BG_DICTATION, anchor="w", font=("Segoe UI", 7, "bold"))
+        self._dict_hdr = tk.Label(self._dict_box, text="YOU SAID", fg="#38bdf8", bg=BG_DICTATION, anchor="w", font=("Segoe UI", 7, "bold"))
         self._dict_hdr.pack(fill="x")
         self._dict_var = tk.StringVar(value="")
-        tk.Label(self._dict_box, textvariable=self._dict_var, fg="#e0f2fe", bg=BG_DICTATION, wraplength=265, justify="left", anchor="w", font=("Segoe UI", 9)).pack(fill="x")
-        self._mic_bar = tk.Canvas(self._dict_box, width=250, height=5, bg="#071324", highlightthickness=0)
+        tk.Label(self._dict_box, textvariable=self._dict_var, fg="#e0f2fe", bg=BG_DICTATION, wraplength=275, justify="left", anchor="w", font=("Segoe UI", 9)).pack(fill="x")
+        self._mic_bar = tk.Canvas(self._dict_box, width=260, height=5, bg="#071324", highlightthickness=0)
 
         self._reply_var = tk.StringVar(value=self._initial_greeting())
         self._reply_lbl = tk.Label(
             self._bframe, textvariable=self._reply_var, fg="#e2e8f0", bg=BG_BUBBLE,
-            wraplength=280, justify="left", anchor="w", font=("Segoe UI", 9)
+            wraplength=290, justify="left", anchor="w", font=("Segoe UI", 9)
         )
         self._reply_lbl.pack(fill="x", pady=(5, 0))
         self._reply_lbl.bind("<Button-1>", lambda _e: self.trigger_voice_interaction())
@@ -244,16 +281,16 @@ class RainaDesktopRobot:
 
         self._position_bubble()
 
-        # --- 3. System Tray + Auto-Started Mobile Wi-Fi Companion Bridge + Voice Warm-Up ---
+        # --- 3. System Tray + Mobile Wi-Fi Companion + Async Warm-Up (Voice + Llama Server) ---
         self._start_tray()
         try:
             self.mobile_server.start()
         except Exception:
             pass
         self.voice.warm_up_async()
-        self.db.record_activity("system", "startup", f"RAINA started ({self.robot_format}, Mobile LAN {self.mobile_server.url()})", "ok")
+        self.bridge.warm_up_llama_async()
+        self.db.record_activity("system", "startup", f"RAINA online locally ({self.robot_format}, Left-Click=Talk, Right-Click=Settings)", "ok")
 
-        # Explicitly deiconify & lift RAINA + Bubble on Windows desktop
         self.root.deiconify()
         try:
             self.root.wm_attributes("-transparentcolor", TRANSPARENT_KEY)
@@ -269,8 +306,8 @@ class RainaDesktopRobot:
     def _initial_greeting(self) -> str:
         period, _ = time_of_day_weights(datetime.now().hour)
         if period == "NIGHT":
-            return "Resting for the night. Click me or tap 🎤 Talk anytime you need help."
-        return "Click me for Monitor & Settings · Right-click or tap 🎤 Talk to speak."
+            return "Resting quietly. Left-click me to talk · Right-click for Settings."
+        return "Left-click me to talk · Right-click for Settings."
 
     def _ui_accent_hex(self) -> str:
         for cand in (self.accent_color, self.eyes_color):
@@ -278,6 +315,34 @@ class RainaDesktopRobot:
             if re.fullmatch(r"#[0-9a-fA-F]{6}", c):
                 return c
         return CYAN
+
+    def set_transient_visual_state(self, state_name: str, duration: float = 1.6) -> None:
+        self._transient_state = state_name
+        self._transient_until = time.monotonic() + duration
+        self.voice.set_state(state_name)
+
+    def current_visual_state(self) -> str:
+        """Resolves RAINA's authoritative visual state across all 7 required states."""
+        now = time.monotonic()
+        if self._transient_state and now < self._transient_until:
+            return self._transient_state
+        if self._transient_state and now >= self._transient_until:
+            self._transient_state = None
+            if self.voice.get_state() in ("interrupted", "error"):
+                self.voice.set_state("idle")
+
+        if self.is_listening:
+            return "listening"
+        if self.is_executing or (self._nav_target is not None and not self._dragging_now):
+            return "executing"
+        vst = self.voice.get_state()
+        if vst == "speaking":
+            return "speaking"
+        if vst == "thinking" or self.is_generating:
+            return "thinking"
+        if vst in ("interrupted", "error"):
+            return vst
+        return "idle"
 
     def _ensure_visible_on_screen(self) -> None:
         if not self.running:
@@ -332,7 +397,6 @@ class RainaDesktopRobot:
         save: bool = True,
         force_disk_reload: bool = False,
     ) -> None:
-        """Exact RYNA `reload_avatar` API: updates Chassis Hue & Color Theme instantaneously."""
         updates: dict[str, Any] = {}
         if hue_shift is not None:
             self.chassis_hue_shift = int(hue_shift) % 360
@@ -356,20 +420,17 @@ class RainaDesktopRobot:
         except Exception:
             pass
         self._draw_scene()
-        try:
-            self.canvas.update_idletasks()
-            self.root.update_idletasks()
-        except Exception:
-            pass
 
     def reload_from_db(self) -> None:
         s = self.db.get_all_settings()
-        self.robot_format = str(s.get("robot.format", "ryna_classic"))
+        self.robot_format = str(s.get("robot.format", "raina_classic"))
+        if "ryna" in self.robot_format.lower():
+            self.robot_format = "raina_classic"
         self.accessory = str(s.get("robot.accessory", "none"))
         self.material = str(s.get("robot.material", "cosmic_nebula"))
         self.position_mode = str(s.get("robot.position_mode", "floating"))
         self.quiet_mode = bool(s.get("behaviour.quiet_mode", False))
-        self.left_click_settings = bool(s.get("robot.left_click_settings", True))
+        self.continuous_session = bool(s.get("voice.continuous_session", True))
         self.accent_color = str(s.get("desktop.accent_color", "original"))
         self.chassis_hue_shift = int(s.get("desktop.chassis_hue_shift", 0))
         self.shell_color = str(s.get("colors.primary_shell", "#F6F9FF"))
@@ -408,8 +469,8 @@ class RainaDesktopRobot:
     ) -> None:
         updates: dict[str, Any] = {}
         if robot_format is not None:
-            self.robot_format = robot_format
-            updates["robot.format"] = robot_format
+            self.robot_format = "raina_classic" if "ryna" in robot_format.lower() else robot_format
+            updates["robot.format"] = self.robot_format
         if accessory is not None:
             self.accessory = accessory
             updates["robot.accessory"] = accessory
@@ -464,6 +525,7 @@ class RainaDesktopRobot:
             self.show_bubble("Following automatic time-of-day routine.", duration=4.0)
         self._draw_scene()
 
+    # --- Section 4 Mouse Event Handling ---
     def _on_press(self, e: tk.Event) -> None:
         self._drag_x, self._drag_y = e.x, e.y
         self._dragged = False
@@ -479,12 +541,10 @@ class RainaDesktopRobot:
         self._position_bubble()
 
     def _on_release_left(self, _e: tk.Event) -> None:
+        """LEFT CLICK -> Immediately activate microphone & start/redirect voice conversation!"""
         self._dragging_now = False
         if not self._dragged:
-            if self.left_click_settings:
-                self.open_settings_panel()
-            else:
-                self.trigger_voice_interaction()
+            self.trigger_voice_interaction()
             return
         self.pos_x = float(max(6, min(self.sw - self.win_w - 6, int(self.pos_x))))
         self.pos_y = float(max(6, min(self.sh - self.win_h - 46, int(self.pos_y))))
@@ -493,10 +553,8 @@ class RainaDesktopRobot:
         self.db.update_settings({"robot.x": int(self.pos_x), "robot.y": int(self.pos_y)})
 
     def _on_right_click(self, _e: tk.Event) -> None:
-        if self.left_click_settings:
-            self.trigger_voice_interaction()
-        else:
-            self.open_settings_panel()
+        """RIGHT CLICK -> Open Settings Panel ONLY (never activates microphone!)."""
+        self.open_settings_panel()
 
     def open_settings_panel(self) -> None:
         if self._settings_panel is not None:
@@ -511,7 +569,7 @@ class RainaDesktopRobot:
     def _position_bubble(self) -> None:
         try:
             self.bubble.update_idletasks()
-            bw = max(280, self.bubble.winfo_reqwidth())
+            bw = max(290, self.bubble.winfo_reqwidth())
             bh = max(68, self.bubble.winfo_reqheight())
             bx = int(max(12, min(self.sw - bw - 12, self.pos_x + (self.win_w - bw) / 2)))
             by = int(self.pos_y - bh - 10)
@@ -530,8 +588,8 @@ class RainaDesktopRobot:
     ) -> None:
         if dictation_text is not None:
             if dictation_text or show_mic_bar:
-                self._dict_hdr.config(text="LISTENING — SPEAK NOW" if show_mic_bar else "YOU SPOKE")
-                self._dict_var.set(dictation_text if dictation_text else "Listening for your voice…")
+                self._dict_hdr.config(text="LISTENING — SPEAK NOW" if show_mic_bar else "YOU SAID")
+                self._dict_var.set(dictation_text if dictation_text else "Listening…")
                 if not self._dict_box.winfo_ismapped():
                     self._dict_box.pack(fill="x", pady=(6, 2), before=self._reply_lbl)
                 if show_mic_bar and not self._mic_bar.winfo_ismapped():
@@ -544,7 +602,7 @@ class RainaDesktopRobot:
 
         clean = reply_text.strip()
         self.last_reply = clean
-        self._reply_var.set(clean[:255] + "…" if len(clean) > 258 else clean)
+        self._reply_var.set(clean[:320] + "…" if len(clean) > 323 else clean)
         self._bubble_hide_at = time.monotonic() + duration
         try:
             self.bubble.deiconify()
@@ -552,57 +610,67 @@ class RainaDesktopRobot:
         except Exception:
             pass
 
+    # --- Natural Immediate Voice Interaction, Barge-In & Continuous Multi-Turn Flow ---
     def interrupt_now(self) -> None:
-        self.is_greeting = False
+        self.conversation_active = False
         self.bridge.cancel_active_inference()
         self.voice.interrupt("User interrupted RAINA")
         self.is_generating = False
-        self.show_bubble("Stopped. How can I help?", dictation_text="", duration=5.0)
+        self.is_executing = False
+        self.set_transient_visual_state("interrupted", duration=1.5)
+        self.show_bubble("Interrupted. Left-click me anytime to redirect.", dictation_text="", duration=5.0)
 
     def trigger_voice_interaction(self) -> None:
+        """Left-click handler: immediately activates microphone (or interrupts speech to listen right away!)."""
         if self.current_action == "sleep":
             self.current_action = "stand"
             if self.manual_pose == "sleep":
                 self.manual_pose = None
             self.voice.set_state("idle")
 
-        if self.voice.get_state() == "speaking" or self.is_generating or self.is_greeting:
-            self.interrupt_now()
-            self._start_listening()
+        # Barge-in & immediate redirection if currently speaking or thinking!
+        if self.voice.get_state() == "speaking" or self.is_generating:
+            self.bridge.cancel_active_inference()
+            self.voice.interrupt("User barge-in redirection")
+            self.is_generating = False
+            self.set_transient_visual_state("interrupted", duration=0.45)
+            self.conversation_active = True
+            self.root.after(40, lambda: self._start_listening(is_followup=False))
             return
+
+        # Clicking while already listening finishes the capture immediately
         if self.is_listening:
             self.voice.recognizer.stop_recording()
             return
 
-        self.is_greeting = True
-        self.show_bubble(GREETING_PROMPT, dictation_text="", duration=20.0)
+        # Immediate microphone activation (<40ms, zero prerecorded announcement delay!)
+        self.conversation_active = True
+        self._start_listening(is_followup=False)
 
-        def _after_greet() -> None:
-            self.is_greeting = False
-            if self.running and not self.voice.is_interrupted():
-                self.root.after(80, self._start_listening)
-
-        if not self.voice.enqueue_sentence(GREETING_PROMPT, on_all_done=_after_greet):
-            self.is_greeting = False
-            self._start_listening()
-
-    def _start_listening(self) -> None:
+    def _start_listening(self, is_followup: bool = False) -> None:
         if self.is_listening or not self.running:
             return
         stt_ok, detail = self.voice.recognizer.is_available()
         if not stt_ok:
-            self.show_bubble(f"{detail}. Click me to type a command in Settings!", dictation_text="", duration=8.0)
+            self.conversation_active = False
+            self.set_transient_visual_state("error", duration=3.0)
+            self.show_bubble(f"{detail}. Right-click me to select a microphone or type in Settings!", dictation_text="", duration=8.0)
             return
 
         self.is_listening = True
+        self._transient_state = None
         self.voice.set_state("listening")
-        self.show_bubble("Speak whenever you're ready…", dictation_text="", show_mic_bar=True, duration=25.0)
+        prompt_msg = "Listening for your follow-up…" if is_followup else "Listening…"
+        self.show_bubble(prompt_msg, dictation_text="", show_mic_bar=True, duration=25.0)
 
         def _worker() -> None:
             try:
                 transcript = self.voice.recognizer.listen_once(
                     on_level=lambda lvl: setattr(self, "mic_level", lvl),
-                    on_partial=lambda p: self.root.after(0, lambda pt=p: self.show_bubble("Listening…", dictation_text=pt, show_mic_bar=True, duration=25.0)),
+                    on_partial=lambda p: self.root.after(
+                        0, lambda pt=p: self.show_bubble("Listening…", dictation_text=pt, show_mic_bar=True, duration=25.0)
+                    ),
+                    initial_wait_seconds=5.0 if is_followup else 7.0,
                 )
                 self.is_listening = False
                 self.mic_level = 0.0
@@ -611,37 +679,72 @@ class RainaDesktopRobot:
                     self.db.record_activity("voice", "dictation", f'"{transcript[:90]}"', "ok")
                     self.root.after(0, lambda t=transcript: self.handle_user_instruction(t))
                 else:
-                    self.root.after(0, lambda: self.show_bubble("I didn't hear anything. Tap 🎤 Talk anytime.", dictation_text="", duration=5.0))
+                    self.conversation_active = False
+                    if not is_followup:
+                        self.root.after(0, lambda: self.show_bubble("Didn't catch any speech. Left-click me whenever you want to talk.", dictation_text="", duration=4.5))
+                    else:
+                        self.root.after(0, lambda: self.show_bubble("Ready whenever you need me.", dictation_text="", duration=3.0))
             except Exception as exc:
                 self.is_listening = False
                 self.mic_level = 0.0
-                self.voice.set_state("idle")
-                self.root.after(0, lambda e=str(exc): self.show_bubble(f"Mic notice: {e}", dictation_text="", duration=7.0))
+                self.conversation_active = False
+                self.root.after(0, lambda e=str(exc): (self.set_transient_visual_state("error", 3.0), self.show_bubble(f"Microphone error: {e}", dictation_text="", duration=7.0)))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    # --- Complete RYNA Voice-Controlled Settings, Poses, Themes & Robot Switcher ---
+    # --- Voice Commands for Conversational Styles, Poses, Appearance & Session Control ---
     def _try_voice_setting(self, text: str) -> str | None:
         low = text.strip().lower().rstrip(".!?")
 
+        # End conversation politely
+        if low in ("stop listening", "that's all", "thats all", "thank you raina", "thanks raina", "pause conversation"):
+            self.conversation_active = False
+            return "Anytime! Left-click me whenever you want to talk again."
+
+        # Switch among the 8 Conversational Response Styles by voice!
+        style_voice_map = {
+            "natural conversation": "Natural Conversation",
+            "natural mode": "Natural Conversation",
+            "casual mode": "Natural Conversation",
+            "teaching mode": "Teaching Mode",
+            "teacher mode": "Teaching Mode",
+            "technical mode": "Technical Mode",
+            "coding mode": "Technical Mode",
+            "professional mode": "Professional Mode",
+            "task execution mode": "Task Execution Mode",
+            "task mode": "Task Execution Mode",
+            "learning mode": "Learning Mode",
+            "study mode": "Learning Mode",
+            "creative mode": "Creative Mode",
+            "brief mode": "Brief Mode",
+            "short mode": "Brief Mode",
+        }
+        for phrase, style_name in style_voice_map.items():
+            if phrase in low:
+                self.db.update_settings({"response.style": style_name, "response.auto_style": False})
+                return f"Switched to {style_name}."
+
+        if "auto style" in low or "automatic style" in low or "automatic mode" in low:
+            self.db.set_setting("response.auto_style", True)
+            return "Automatic response style selection is back on."
+
+        # Poses & desktop movement
         if any(p in low for p in ("sit down", "take a seat", "have a seat", "sit here", "please sit")):
             self.set_manual_pose("sit")
-            return "Okay, I'll sit right here."
+            return "Sitting right here."
         if any(p in low for p in ("stand up", "stand straight", "stop sitting")):
             self.set_manual_pose("stand")
             return "Standing up and ready."
         if any(p in low for p in ("go to sleep", "take a nap", "sleep now", "time for bed", "good night")):
+            self.conversation_active = False
             self.set_manual_pose("sleep")
-            return "Good night. I'll rest right here until you need me."
-        if "think pose" in low:
-            self.set_manual_pose("think")
-            return "Switched to thinking pose."
-        if any(p in low for p in ("wake up", "get up", "resume schedule", "auto mode", "be natural")):
+            return "Good night. Left-click me whenever you need me."
+        if any(p in low for p in ("wake up", "get up", "resume schedule")):
             self.set_manual_pose(None)
             act, dur = choose_timed_action(datetime.now().hour, walk_enabled=self.walk_enabled)
             self.current_action = "stand" if act == "sleep" else act
             self.action_until = time.monotonic() + dur
-            return "I'm awake and ready to help."
+            return "I'm awake and ready."
         if any(p in low for p in ("stop walking", "stay still", "stay here", "don't walk", "stand still")):
             self.walk_enabled = False
             self.manual_pose = "stand"
@@ -656,38 +759,29 @@ class RainaDesktopRobot:
             self.db.set_setting("robot.walk_enabled", True)
             return "Sure, I'll walk around your desktop."
 
-        if any(p in low for p in ("keep listening", "continuous mode", "continuous voice", "hands free")):
-            self.continuous_voice = True
-            self.db.set_setting("voice.mode", "continuous")
-            return "Continuous listening is on. I'll keep listening after I answer."
-        if any(p in low for p in ("push to talk", "stop continuous", "click to talk")):
-            self.continuous_voice = False
-            self.db.set_setting("voice.mode", "push_to_talk")
-            return "Switched to click-to-talk mode."
-
         if any(p in low for p in ("speak faster", "talk faster")):
             cur = float(self.db.get_setting("voice.speech_speed", 1.0))
             self.db.set_setting("voice.speech_speed", min(1.8, round(cur + 0.2, 1)))
-            return "Got it, I'll speak a little faster."
+            return "Got it, speaking a little faster now."
         if any(p in low for p in ("speak slower", "talk slower")):
             cur = float(self.db.get_setting("voice.speech_speed", 1.0))
             self.db.set_setting("voice.speech_speed", max(0.6, round(cur - 0.2, 1)))
-            return "Sure, I'll speak more slowly."
+            return "Sure, I'll speak a little more slowly."
         if "normal speed" in low:
             self.db.set_setting("voice.speech_speed", 1.0)
-            return "Back to my normal calm pace."
+            return "Back to my normal speaking pace."
 
         if any(p in low for p in ("be bigger", "grow bigger", "make yourself bigger", "get bigger")):
             self.resize_robot(min(260, self.robot_size + 32))
-            return "There, a bit bigger."
+            return "Made myself a bit bigger."
         if any(p in low for p in ("be smaller", "get smaller", "make yourself smaller", "shrink")):
             self.resize_robot(max(125, self.robot_size - 32))
-            return "Okay, I've made myself smaller."
+            return "Made myself a bit smaller."
 
-        # Voice robot format switching!
-        if any(w in low for w in ("switch to", "change robot", "use robot", "become")):
+        # Robot avatar switching (100% RAINA names)
+        if any(w in low for w in ("switch to", "change robot", "use robot")):
             for phrase, fid, label in (
-                ("ryna", "ryna_classic", "Original RYNA"),
+                ("classic", "raina_classic", "RAINA Classic"),
                 ("hover", "astra_hover_pod", "RAINA Hover-Pod"),
                 ("pod", "astra_hover_pod", "RAINA Hover-Pod"),
                 ("bipedal", "aero_bipedal", "RAINA Bipedal"),
@@ -695,9 +789,8 @@ class RainaDesktopRobot:
             ):
                 if phrase in low:
                     self.update_appearance(robot_format=fid)
-                    return f"Switched avatar to {label}."
+                    return f"Switched my appearance to {label}."
 
-        # Voice color theme switching (exact RYNA themes!)
         color_cmds = {
             "blue": ("#2979ff", 220), "cyan": ("#00e5ff", 180), "green": ("#00e676", 140),
             "emerald": ("#00e676", 140), "gold": ("#ffab00", 40), "yellow": ("#ffab00", 40),
@@ -708,32 +801,30 @@ class RainaDesktopRobot:
             for cname, (hx, hv) in color_cmds.items():
                 if cname in low:
                     self.reload_avatar(hue_shift=hv, accent_color=hx)
-                    return f"Changed my appearance to {cname}."
+                    return f"Updated my color theme to {cname}."
 
-        if any(w in low for w in ("reload avatar", "refresh avatar", "reload sprites", "reload poses")):
-            self.reload_avatar(force_disk_reload=True)
-            return "Reloaded my avatar sprites and appearance."
-
-        if "open settings" in low or "customise voice" in low or "customize voice" in low:
+        if "open settings" in low or "show settings" in low:
             self.open_settings_panel()
-            return "Here is my Monitor and Settings panel."
+            return "Opened my Settings panel."
 
         if any(p in low for p in ("hide yourself", "go to tray")):
-            self.root.after(2000, self.hide_to_tray)
-            return "Okay, I'll wait in the tray until you summon me."
+            self.conversation_active = False
+            self.root.after(1800, self.hide_to_tray)
+            return "I'll wait in the tray until you summon me."
 
         if any(p in low for p in ("start with windows", "enable auto start", "enable autostart")):
             self.bridge.set_autostart(True)
             self.db.set_setting("robot.startup_enabled", True)
-            return "Done. I'll start automatically every time Windows boots."
+            return "Enabled automatic startup with Windows."
         if any(p in low for p in ("don't start with windows", "disable auto start", "disable autostart")):
             self.bridge.set_autostart(False)
             self.db.set_setting("robot.startup_enabled", False)
-            return "Removed myself from Windows startup."
+            return "Removed RAINA from Windows startup."
 
-        if any(p in low for p in ("shut down raina", "goodbye raina", "exit raina", "close raina", "goodbye ryna", "exit ryna")):
-            self.root.after(2400, self.quit_app)
-            return "Goodbye. Call me whenever you need me."
+        if any(p in low for p in ("shut down raina", "goodbye raina", "exit raina", "close raina")):
+            self.conversation_active = False
+            self.root.after(2200, self.quit_app)
+            return "Goodbye! Call me anytime."
 
         return None
 
@@ -741,34 +832,52 @@ class RainaDesktopRobot:
         v_reply = self._try_voice_setting(text)
         if v_reply is not None:
             self.show_bubble(v_reply, dictation_text=text, duration=9.0)
-            self._speak_with_handsfree_barge_in(v_reply)
+            self._speak_and_continue_if_active(v_reply, RESPONSE_STYLES and "Natural Conversation")
             return
 
-        direct = self.bridge.try_direct_os_command(text)
+        # Execute supported local computer tasks in the `executing` visual state!
+        self.is_executing = True
+        self.voice.set_state("executing")
+        self._draw_scene()
+        try:
+            direct = self.bridge.try_direct_os_command(text)
+        except Exception as exc:
+            self.is_executing = False
+            self.set_transient_visual_state("error", duration=3.0)
+            self.show_bubble(f"Task error: {exc}", dictation_text=text, duration=9.0)
+            return
+        self.is_executing = False
+
         if direct is not None:
-            self.show_bubble(direct, dictation_text=text, duration=11.0)
-            self._speak_with_handsfree_barge_in(direct)
+            self.voice.set_state("idle")
+            self.show_bubble(direct, dictation_text=text, duration=12.0)
+            self._speak_and_continue_if_active(direct, "Task Execution Mode")
             return
 
+        # Local Llama reasoning (`thinking` -> `speaking` -> optional continuous `listening`)
         self.is_generating = True
         self.voice.set_state("thinking")
-        self.show_bubble("Thinking locally via llama.cpp…", dictation_text=text, duration=25.0)
+        self.show_bubble("Thinking…", dictation_text=text, duration=25.0)
 
         def _after_reply() -> None:
-            if self.continuous_voice and self.running and not self.voice.is_interrupted():
-                self.root.after(300, self._start_listening)
+            if (
+                self.running
+                and not self.voice.is_interrupted()
+                and self.conversation_active
+                and bool(self.db.get_setting("voice.continuous_session", True))
+            ):
+                self.root.after(260, lambda: self._start_listening(is_followup=True))
 
         def _worker() -> None:
             sent_buf = ""
             full_txt = ""
             spoke = False
             barge_stop = threading.Event()
-            if self.continuous_voice:
-                threading.Thread(
-                    target=self.voice.recognizer.monitor_for_barge_in_onset,
-                    args=(barge_stop, lambda: self.root.after(0, self._on_live_voice_barge_in)),
-                    daemon=True,
-                ).start()
+            threading.Thread(
+                target=self.voice.recognizer.monitor_for_barge_in_onset,
+                args=(barge_stop, lambda: self.root.after(0, self._on_live_voice_barge_in)),
+                daemon=True,
+            ).start()
             try:
                 def _on_delta(piece: str) -> None:
                     nonlocal sent_buf, full_txt, spoke
@@ -779,22 +888,33 @@ class RainaDesktopRobot:
                     if len(parts) > 1:
                         for s_part in parts[:-1]:
                             if s_part.strip() and not self.quiet_mode:
-                                self.voice.enqueue_sentence(s_part.strip())
+                                self.voice.enqueue_sentence(
+                                    s_part.strip(),
+                                    override_personality=self.bridge.last_active_style,
+                                )
                                 spoke = True
                         sent_buf = parts[-1]
 
                 final = self.bridge.stream_llama_cpp(text, on_delta=_on_delta)
                 if final:
-                    self.root.after(0, lambda c=final: self.show_bubble(c, dictation_text=text, duration=14.0))
+                    self.root.after(0, lambda c=final: self.show_bubble(c, dictation_text=text, duration=15.0))
                 if not self.voice.is_interrupted() and not self.quiet_mode:
                     tail = sent_buf.strip() if spoke else final
                     if tail:
-                        self.voice.enqueue_sentence(tail, on_all_done=lambda: (barge_stop.set(), _after_reply()))
+                        self.voice.enqueue_sentence(
+                            tail,
+                            on_all_done=lambda: (barge_stop.set(), _after_reply()),
+                            override_personality=self.bridge.last_active_style,
+                        )
                     else:
                         barge_stop.set()
                         self.voice.set_state("idle")
+                        _after_reply()
                 else:
                     barge_stop.set()
+            except Exception as exc:
+                barge_stop.set()
+                self.root.after(0, lambda e=str(exc): (self.set_transient_visual_state("error", 3.0), self.show_bubble(f"Engine error: {e}", duration=8.0)))
             finally:
                 self.is_generating = False
                 if self.voice.get_state() == "thinking":
@@ -802,27 +922,36 @@ class RainaDesktopRobot:
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _speak_with_handsfree_barge_in(self, text: str) -> None:
+    def _speak_and_continue_if_active(self, text: str, style_name: str = "Natural Conversation") -> None:
         if self.quiet_mode:
             return
         barge_stop = threading.Event()
-        if self.continuous_voice:
-            threading.Thread(
-                target=self.voice.recognizer.monitor_for_barge_in_onset,
-                args=(barge_stop, lambda: self.root.after(0, self._on_live_voice_barge_in)),
-                daemon=True,
-            ).start()
+        threading.Thread(
+            target=self.voice.recognizer.monitor_for_barge_in_onset,
+            args=(barge_stop, lambda: self.root.after(0, self._on_live_voice_barge_in)),
+            daemon=True,
+        ).start()
 
         def _done() -> None:
             barge_stop.set()
-            if self.continuous_voice and self.running and not self.voice.is_interrupted():
-                self.root.after(300, self._start_listening)
+            if (
+                self.running
+                and not self.voice.is_interrupted()
+                and self.conversation_active
+                and bool(self.db.get_setting("voice.continuous_session", True))
+            ):
+                self.root.after(260, lambda: self._start_listening(is_followup=True))
 
-        self.voice.enqueue_sentence(text, on_all_done=_done)
+        self.voice.enqueue_sentence(text, on_all_done=_done, override_personality=style_name)
 
     def _on_live_voice_barge_in(self) -> None:
-        self.interrupt_now()
-        self.root.after(60, self._start_listening)
+        """Immediate acoustic barge-in: stops speech/inference and listens to the new objective!"""
+        self.bridge.cancel_active_inference()
+        self.voice.interrupt("Live voice barge-in")
+        self.is_generating = False
+        self.conversation_active = True
+        self.set_transient_visual_state("interrupted", duration=0.35)
+        self.root.after(50, lambda: self._start_listening(is_followup=False))
 
     def _dash_and_search_launch(self, app_name: str) -> None:
         tx = float(max(24, min(self.sw - self.win_w - 24, int(self.sw * 0.42 - self.win_w / 2))))
@@ -832,7 +961,7 @@ class RainaDesktopRobot:
         done_ev = threading.Event()
         self._nav_done_event = done_ev
         self._nav_target = (tx, ty)
-        self.show_bubble(f"Going to Search bar for {app_name}…", duration=6.0)
+        self.show_bubble(f"Executing: Launching {app_name}…", duration=6.0)
 
         def _launch_after_dash() -> None:
             done_ev.wait(timeout=0.75)
@@ -850,10 +979,10 @@ class RainaDesktopRobot:
                 menu = pystray.Menu(
                     pystray.MenuItem("Show RAINA", lambda: self.root.after(0, self.show_from_tray)),
                     pystray.MenuItem("Talk to RAINA", lambda: self.root.after(0, self.trigger_voice_interaction)),
-                    pystray.MenuItem("Monitor & Settings", lambda: self.root.after(0, self.open_settings_panel)),
+                    pystray.MenuItem("Settings Panel", lambda: self.root.after(0, self.open_settings_panel)),
                     pystray.MenuItem("Exit RAINA", lambda: self.root.after(0, self.quit_app)),
                 )
-                self._tray_icon = pystray.Icon("RAINA", icon_img, "RAINA — Local Autonomous AI Robot", menu)
+                self._tray_icon = pystray.Icon("RAINA", icon_img, "RAINA — Offline Desktop AI Companion", menu)
                 self._tray_icon.run()
             except Exception:
                 pass
@@ -890,20 +1019,17 @@ class RainaDesktopRobot:
             self._summon_win = None
         self.root.deiconify()
         self.root.lift()
-        self.show_bubble("I'm here! Click me anytime for Settings or tap 🎤 Talk.", duration=5.0)
+        self.show_bubble("I'm here! Left-click me to talk · Right-click for Settings.", duration=5.0)
 
-    # --- 30 FPS Expressive Walk + Trails + Halo + Reminders Loop ---
+    # --- 30 FPS Smooth Animation Loop (7 Visual States + Reminders + Walking) ---
     def _tick(self) -> None:
         if not self.running:
             return
         now = time.monotonic()
-        st = self.voice.get_state()
-        is_thinking = st == "thinking" or self.is_generating or self.current_action == "think"
-        is_speaking = st == "speaking" or self.is_greeting
-        busy = self.is_listening or is_thinking or is_speaking or self._dragging_now
+        vis_state = self.current_visual_state()
+        busy = vis_state in ("listening", "thinking", "speaking", "executing") or self._dragging_now
 
         if not busy:
-            # Check due timers & reminders every 3s (exact RYNA desktop timer alert!)
             if now >= self._next_reminder_check:
                 self._next_reminder_check = now + 3.0
                 try:
@@ -966,10 +1092,10 @@ class RainaDesktopRobot:
 
         if self.is_listening and self._mic_bar.winfo_ismapped():
             self._mic_bar.delete("all")
-            bw = max(8, int(250 * min(1.0, max(0.04, self.mic_level))))
+            bw = max(8, int(260 * min(1.0, max(0.04, self.mic_level))))
             self._mic_bar.create_rectangle(0, 0, bw, 5, fill=CYAN_SOFT, outline="")
 
-        self.phase += 0.12 if busy else (0.032 if is_sleeping else 0.055)
+        self.phase += 0.13 if busy else (0.032 if is_sleeping else 0.055)
         self.step_phase = (self.step_phase + (0.48 if is_dashing else 0.24)) if is_walking else 0.0
         self._draw_scene()
 
@@ -982,27 +1108,33 @@ class RainaDesktopRobot:
             self._tick_job = self.root.after(33, self._tick)
 
     def _draw_scene(self) -> None:
-        st = self.voice.get_state()
-        is_thinking = st == "thinking" or self.is_generating or self.current_action == "think"
-        is_speaking = st == "speaking" or self.is_greeting
+        vis_state = self.current_visual_state()
+        is_thinking = vis_state == "thinking" or (vis_state == "idle" and self.current_action == "think")
+        is_speaking = vis_state == "speaking"
+        is_listening = vis_state == "listening"
+        is_executing = vis_state == "executing"
+        is_interrupted = vis_state == "interrupted"
+        is_error = vis_state == "error"
         is_dashing = self._nav_target is not None and not self._dragging_now
-        busy = self.is_listening or is_thinking or is_speaking or self._dragging_now
+        busy = is_listening or is_thinking or is_speaking or is_executing or self._dragging_now
         is_walking = is_dashing or ((not busy) and self.walk_enabled and self.current_action == "walk")
         is_sleeping = (not busy) and (not is_dashing) and self.current_action == "sleep"
         is_sitting = (not busy) and (not is_dashing) and self.current_action == "sit"
 
         ui_accent = self._ui_accent_hex()
-        accent = ui_accent if st == "idle" and not (is_dashing or is_thinking or is_sleeping) else STATE_COLORS.get(
-            "working" if is_dashing else ("thinking" if is_thinking else ("sleeping" if is_sleeping else st)),
-            ui_accent,
+        target_accent = ui_accent if (vis_state == "idle" and not is_sleeping) else STATE_COLORS.get(
+            "sleeping" if is_sleeping else vis_state, ui_accent
         )
+        # Smooth color transition between states (Section 8)
+        self._rendered_accent = _lerp_hex(self._rendered_accent, target_accent, 0.22)
+        accent = self._rendered_accent
 
         c = self.canvas
         c.delete("all")
         cx = self.win_w / 2
         foot_y = self.win_h - 11
 
-        # Motion speed trails when walking or dashing (from RYNA!)
+        # Motion speed trails when walking or dashing
         if is_walking:
             trail_dir = -self.facing
             for i in range(4 if is_dashing else 3):
@@ -1011,44 +1143,58 @@ class RainaDesktopRobot:
                 x1 = x0 + trail_dir * ((38 if is_dashing else 26) - i * 5 + math.sin(self.step_phase + i) * 6)
                 c.create_line(x0, y_line, x1, y_line, fill=accent, width=2 if i <= 1 else 1)
 
-        # Double ground neon halo (from RYNA!)
+        # State-specific halo & visual indicators (Listening sonar, Executing orbit, Interrupted/Error pulse)
         halo_scale = 0.22 if is_sleeping else (0.25 if is_sitting else 0.28)
-        halo_w = self.robot_size * (halo_scale + 0.03 * math.sin(self.phase * 1.4) + self.mic_level * 0.10)
+        halo_w = self.robot_size * (halo_scale + 0.03 * math.sin(self.phase * 1.4) + self.mic_level * 0.12)
         c.create_oval(cx - halo_w, foot_y - 5, cx + halo_w, foot_y + 5, outline=accent, width=2)
         c.create_oval(cx - halo_w * 0.52, foot_y - 2, cx + halo_w * 0.52, foot_y + 2, fill=accent, outline="")
+
+        if is_listening:
+            sonar = (self.phase * 0.45) % 1.0
+            sr_w = halo_w * (1.0 + sonar * 0.65)
+            c.create_oval(cx - sr_w, foot_y - 8, cx + sr_w, foot_y + 8, outline=CYAN_SOFT, width=1)
+        elif is_executing:
+            ang = int((self.phase * 120) % 360)
+            r_ex = self.robot_size * 0.38
+            c.create_arc(cx - r_ex, self.win_h * 0.47 - r_ex, cx + r_ex, self.win_h * 0.47 + r_ex, start=ang, extent=110, style="arc", outline="#fbbf24", width=3)
+            c.create_arc(cx - r_ex, self.win_h * 0.47 - r_ex, cx + r_ex, self.win_h * 0.47 + r_ex, start=(ang + 180) % 360, extent=110, style="arc", outline="#60a5fa", width=3)
+        elif is_interrupted or is_error:
+            pulse_r = self.robot_size * (0.36 + 0.04 * abs(math.sin(self.phase * 3.0)))
+            c.create_oval(cx - pulse_r, self.win_h * 0.47 - pulse_r, cx + pulse_r, self.win_h * 0.47 + pulse_r, outline=accent, width=2)
 
         if is_dashing:
             frames = self._walk_right if self.facing >= 0 else self._walk_left
             sprite = frames[int(self.step_phase * 1.55) % len(frames)]
-            y_off = -abs(math.sin(self.step_phase * 1.55 * math.pi / 2.0)) * 7.0
+            target_y = -abs(math.sin(self.step_phase * 1.55 * math.pi / 2.0)) * 7.0
         elif is_thinking:
             sprite = self._poses["think"]
-            y_off = math.sin(self.phase * 0.85) * 1.8
+            target_y = math.sin(self.phase * 0.85) * 1.8
         elif is_speaking and int(self.phase * 4.2) % 2 == 0:
             sprite = self._poses["speak"]
-            y_off = math.sin(self.phase * 1.4) * 2.4
-        elif self.is_listening or is_speaking:
+            target_y = math.sin(self.phase * 1.5) * 2.5
+        elif is_listening or is_speaking or is_executing:
             sprite = self._poses["stand"]
-            y_off = math.sin(self.phase) * (2.5 + self.mic_level * 3.0)
+            target_y = math.sin(self.phase) * (2.4 + self.mic_level * 3.2)
         elif is_walking:
             frames = self._walk_right if self.facing >= 0 else self._walk_left
             sprite = frames[int(self.step_phase * 1.35) % len(frames)]
-            y_off = -abs(math.sin(self.step_phase * 1.35 * math.pi / 2.0)) * 5.2
+            target_y = -abs(math.sin(self.step_phase * 1.35 * math.pi / 2.0)) * 5.2
         elif is_sleeping:
             sprite = self._poses["sleep"]
-            y_off = math.sin(self.phase * 0.75) * 1.6 + 5.0
+            target_y = math.sin(self.phase * 0.75) * 1.6 + 5.0
         elif (self.phase % 7.5) > 7.22:
             sprite = self._poses["blink"]
-            y_off = math.sin(self.phase * 0.8) * 2.0
+            target_y = math.sin(self.phase * 0.8) * 2.0
         elif is_sitting:
             sprite = self._poses["sit"]
-            y_off = math.sin(self.phase * 0.8) * 1.5 + 4.5
+            target_y = math.sin(self.phase * 0.8) * 1.5 + 4.5
         else:
             sprite = self._poses["stand"]
-            y_off = math.sin(self.phase) * 2.2
+            target_y = math.sin(self.phase) * 2.2
 
+        self._smooth_y += (target_y - self._smooth_y) * 0.35
         self._active_sprite_ref = sprite
-        c.create_image(cx, self.win_h * 0.47 + y_off, image=sprite)
+        c.create_image(cx, self.win_h * 0.47 + self._smooth_y, image=sprite)
 
         if is_sleeping:
             for k, ch in enumerate(("z", "Z", "z")):
@@ -1061,29 +1207,25 @@ class RainaDesktopRobot:
                 bob = math.sin(self.phase * 1.8 - k * 0.9) * 3.0
                 c.create_oval(cx + 36 + k * 9 - 2, self.win_h * 0.16 + bob - 2, cx + 36 + k * 9 + 2, self.win_h * 0.16 + bob + 2, fill="#a5b4fc", outline="")
 
-        wave = "◉" if self.is_listening else ("◌" if is_thinking else ("◈" if is_speaking else ("☾" if is_sleeping else "●")))
+        wave_map = {
+            "listening": "◉",
+            "thinking": "◌",
+            "speaking": "◈",
+            "executing": "⚙",
+            "interrupted": "⏸",
+            "error": "⚠",
+        }
+        wave = wave_map.get(vis_state, "☾" if is_sleeping else "●")
         self._wave_lbl.config(text=wave, fg=accent)
         clock_str = datetime.now().strftime("%I:%M %p").lstrip("0")
-        if is_dashing:
-            badge = f"SEARCHING · {clock_str}"
-        elif self.is_listening:
-            badge = f"LISTENING · {clock_str}"
-        elif is_thinking:
-            badge = f"THINKING · {clock_str}"
-        elif is_speaking:
-            badge = f"SPEAKING · {clock_str}"
-        elif is_walking:
-            badge = f"WALKING · {clock_str}"
-        elif is_sleeping:
-            badge = f"SLEEPING · {clock_str}"
-        elif is_sitting:
-            badge = f"SITTING · {clock_str}"
-        else:
-            badge = f"STANDING · {clock_str}"
-        self._state_lbl.config(text=badge, fg=accent)
+        state_title = vis_state.upper() if vis_state != "idle" else (
+            "WALKING" if is_walking else ("SLEEPING" if is_sleeping else ("SITTING" if is_sitting else "IDLE"))
+        )
+        self._state_lbl.config(text=f"{state_title} · {clock_str}", fg=accent)
 
     def quit_app(self) -> None:
         self.running = False
+        self.conversation_active = False
         if self._tick_job is not None:
             try:
                 self.root.after_cancel(self._tick_job)
@@ -1091,7 +1233,7 @@ class RainaDesktopRobot:
                 pass
             self._tick_job = None
         self.mobile_server.stop()
-        self.bridge.cancel_active_inference()
+        self.bridge.shutdown()
         self.voice.shutdown()
         if self._settings_panel is not None:
             self._settings_panel.close()

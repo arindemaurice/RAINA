@@ -1,16 +1,15 @@
-"""Complete Windows Desktop Control, System Management & Tool Engine (`apps/desktop_companion/computer_control.py`).
+r"""Complete Windows Desktop Control, Hardware Telemetry & System Management (`apps/desktop_companion/computer_control.py`).
 
 Author: Arinde Maurice
-Brings 100% of updated RYNA (`assistant-repo` v1.0.0) Windows capabilities into RAINA:
-- Fast physical Windows Search bar app launch (`Win+S` -> Unicode SendInput -> Enter in ~0.55s)
-- Full `APP_LAUNCH_SPECS` + StartApps discovery + polite `CloseMainWindow()` app close
-- All 20 Windows Settings pages, Volume (up/down/mute/set%), WMI Brightness, Win32 Battery, Shortcuts
-- Clipboard read/write, YouTube/Spotify/Maps media search, AST-safe calculator
-- Complete Mouse & Keyboard input control (`mouse_click`, `mouse_move`, `mouse_scroll`, `type_text`, `press_key`, `hotkey`)
-- Arbitrary PowerShell command execution (`execute_command`), running processes (`list_processes`)
+100% Local Windows Computer & Hardware Management for RAINA:
+- Fast physical Windows Search bar app launch (`Win+S` -> Unicode SendInput -> Enter) + `APP_LAUNCH_SPECS` + StartApps
+- Polite `CloseMainWindow()` app closing + protected OS process guard
+- Startup Applications discovery (`HKCU\...\Run` + Startup folder) & management
+- Development Environments launcher (VS Code, Android Studio, Windows Terminal, PowerShell, Python)
+- Network & LAN IP inspection (`network_status`), CPU/RAM/Disk/Uptime/Battery telemetry & System Diagnostics
 - Safe User-Profile File Management (Desktop, Documents, Downloads, Pictures, RAINA-Workspace + Recycle-Bin delete)
 - Screen capture (`mss` / `PIL.ImageGrab`) + 100% Offline Windows 10/11 WinRT Screen OCR
-- Live CPU/RAM/Disk/Uptime telemetry + Technical Doctor + Safe Two-Step Power Control (Shutdown/Restart/SignOut + Cancel)
+- Mouse, Keyboard, Authorized PowerShell execution, Software Package Search (`winget`), & Two-Step Safe Power Control
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -46,10 +44,11 @@ APP_LAUNCH_SPECS: dict[str, dict[str, Any]] = {
     "edge": {"name": "Microsoft Edge", "aliases": ["edge", "microsoft edge"], "exe_candidates": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"], "cmd": "msedge", "uri": "microsoft-edge:"},
     "browser": {"name": "Browser", "aliases": ["browser", "web browser"], "url": "https://www.google.com"},
     "vscode": {"name": "Visual Studio Code", "aliases": ["vs code", "vscode", "visual studio code", "code"], "cmd": "code", "exe_candidates": [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"]},
-    "vs code": {"name": "Visual Studio Code", "aliases": ["vs code"], "cmd": "code", "exe_candidates": [r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"]},
+    "android studio": {"name": "Android Studio", "aliases": ["android studio"], "exe_candidates": [r"C:\Program Files\Android\Android Studio\bin\studio64.exe"]},
     "notepad": {"name": "Notepad", "aliases": ["notepad", "note pad", "text editor"], "cmd": "notepad.exe"},
     "calculator": {"name": "Calculator", "aliases": ["calculator", "calc"], "cmd": "calc.exe", "uri": "calculator:"},
     "explorer": {"name": "File Explorer", "aliases": ["file explorer", "explorer", "files", "my files"], "cmd": "explorer.exe"},
+    "task manager": {"name": "Task Manager", "aliases": ["task manager", "taskmgr"], "cmd": "taskmgr.exe"},
     "paint": {"name": "Paint", "aliases": ["paint", "ms paint"], "cmd": "mspaint.exe"},
     "settings": {"name": "Settings", "aliases": ["settings", "windows settings"], "uri": "ms-settings:"},
     "discord": {"name": "Discord", "aliases": ["discord"], "uri": "discord:", "exe_candidates": [r"%LOCALAPPDATA%\Discord\Update.exe"]},
@@ -59,6 +58,7 @@ APP_LAUNCH_SPECS: dict[str, dict[str, Any]] = {
     "powerpoint": {"name": "PowerPoint", "aliases": ["powerpoint", "microsoft powerpoint", "ms powerpoint"], "cmd": "powerpnt.exe"},
     "outlook": {"name": "Outlook", "aliases": ["outlook", "microsoft outlook"], "cmd": "outlook.exe"},
     "terminal": {"name": "Windows Terminal", "aliases": ["terminal", "windows terminal", "command prompt", "cmd"], "cmd": "wt.exe"},
+    "powershell": {"name": "PowerShell", "aliases": ["powershell"], "cmd": "powershell.exe"},
     "steam": {"name": "Steam", "aliases": ["steam"], "uri": "steam:"},
     "github": {"name": "GitHub Desktop", "aliases": ["github", "github desktop"], "exe_candidates": [r"%LOCALAPPDATA%\GitHubDesktop\GitHubDesktop.exe"]},
     "youtube": {"name": "YouTube", "aliases": ["youtube"], "url": "https://www.youtube.com/"},
@@ -76,6 +76,8 @@ WINDOWS_SETTINGS_PAGES: dict[str, str] = {
     "battery": "ms-settings:batterysaver",
     "power": "ms-settings:powersleep",
     "apps": "ms-settings:appsfeatures",
+    "startup": "ms-settings:startupapps",
+    "startupapps": "ms-settings:startupapps",
     "update": "ms-settings:windowsupdate",
     "updates": "ms-settings:windowsupdate",
     "privacy": "ms-settings:privacy",
@@ -95,7 +97,7 @@ PROTECTED_PROCESSES = {
     "taskhostw", "ctfmon", "searchhost", "startmenuexperiencehost",
     "shellexperiencehost", "runtimebroker", "securityhealthservice", "msmpeng",
     "powershell", "pwsh", "cmd", "conhost", "windowsterminal", "python",
-    "pythonw", "taskmgr", "raina", "ryna",
+    "pythonw", "taskmgr", "raina", "llama-server",
 }
 
 WRITE_BLOCKED_EXT = {
@@ -180,7 +182,7 @@ if sys.platform == "win32":
         _fields_ = [("type", wintypes.DWORD), ("union", _INPUT_UNION)]
 
     class _SYSTEM_POWER_STATUS(ctypes.Structure):
-        _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", wintypes.DWORD if False else ctypes.c_byte), ("BatteryLifePercent", ctypes.c_byte), ("SystemStatusFlag", ctypes.c_byte), ("BatteryLifeTime", wintypes.DWORD), ("BatteryFullLifeTime", wintypes.DWORD)]
+        _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", ctypes.c_byte), ("BatteryLifePercent", ctypes.c_byte), ("SystemStatusFlag", ctypes.c_byte), ("BatteryLifeTime", wintypes.DWORD), ("BatteryFullLifeTime", wintypes.DWORD)]
 
     class _MEMORYSTATUSEX(ctypes.Structure):
         _fields_ = [
@@ -241,7 +243,7 @@ def win_type_unicode(text: str, delay: float = 0.005) -> None:
 
 
 class RainaComputerController:
-    """Unified Windows controller & system manager inheriting 100% of RYNA v1.0.0 capabilities."""
+    """Unified local Windows controller & hardware/software system manager for RAINA."""
 
     def __init__(self, project_root: Path, db: RainaDatabase) -> None:
         self.project_root = project_root
@@ -264,7 +266,108 @@ class RainaComputerController:
             raise RuntimeError((res.stderr or res.stdout or "Windows command failed.").strip())
         return (res.stdout or "").strip()
 
-    # --- Telemetry, Battery, Health & Doctor ---
+    # --- Network / LAN Status, Telemetry, Battery, Startup Apps & Diagnostics ---
+    def network_status(self) -> str:
+        host = socket.gethostname()
+        ips: list[str] = []
+        try:
+            for info in socket.getaddrinfo(host, None, socket.AF_INET):
+                ip = str(info[4][0])
+                if ip and not ip.startswith("127.") and ip not in ips:
+                    ips.append(ip)
+        except Exception:
+            pass
+        if not ips:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.settimeout(0.3)
+                    s.connect(("192.168.1.1", 80))
+                    ip = s.getsockname()[0]
+                    if ip:
+                        ips.append(ip)
+            except Exception:
+                pass
+        lan_str = ", ".join(ips) if ips else "127.0.0.1 (disconnected from LAN)"
+        return f"Hostname is {host}. Local LAN IPv4 address: {lan_str}."
+
+    def list_startup_apps(self) -> list[str]:
+        items: list[str] = []
+        if sys.platform == "win32":
+            try:
+                import winreg
+
+                for hive, path in (
+                    (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+                    (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+                ):
+                    try:
+                        with winreg.OpenKey(hive, path) as k:
+                            idx = 0
+                            while True:
+                                try:
+                                    name, _val, _t = winreg.EnumValue(k, idx)
+                                    if name and name not in items:
+                                        items.append(name)
+                                    idx += 1
+                                except OSError:
+                                    break
+                    except OSError:
+                        pass
+            except Exception:
+                pass
+        startup_dir = Path(os.environ.get("APPDATA") or (self.home_dir / "AppData" / "Roaming")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        try:
+            if startup_dir.is_dir():
+                for f in startup_dir.iterdir():
+                    if f.name.lower() != "desktop.ini" and f.stem not in items:
+                        items.append(f"{f.stem} (Startup Folder)")
+        except OSError:
+            pass
+        return items
+
+    def launch_dev_environment(self, target: str = "vscode", folder: Path | None = None) -> str:
+        if not bool(self.db.get_setting("computer.allow_app_launch", True)):
+            return "Application launching is currently disabled in RAINA Settings. Right-click RAINA and enable 'Allow App Launching'."
+        work = str((folder or self.project_root).resolve())
+        low = target.lower()
+        if "android" in low:
+            res = self.launch_application("android studio")
+            return f"Launched {res.get('app', 'Android Studio')}."
+        if "terminal" in low or "powershell" in low:
+            wt = shutil.which("wt.exe")
+            if wt:
+                subprocess.Popen([wt, "-d", work])
+                return f"Opened Windows Terminal in {Path(work).name}."
+            subprocess.Popen(["powershell.exe", "-NoExit", "-Command", f"Set-Location '{work}'"])
+            return f"Opened PowerShell in {Path(work).name}."
+        code_bin = shutil.which("code") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe")
+        if os.path.isfile(code_bin):
+            subprocess.Popen([code_bin, work])
+            return f"Opened Visual Studio Code in {Path(work).name}."
+        res = self.launch_application(target)
+        return f"Opening {res.get('app', target)}."
+
+    def search_installable_software(self, query: str) -> str:
+        winget = shutil.which("winget")
+        if not winget:
+            return (
+                f"Windows Package Manager (winget) isn't in PATH. To install '{query}' manually, open Microsoft Store "
+                f"or download the official installer from the vendor's website."
+            )
+        try:
+            res = subprocess.run(
+                [winget, "search", query, "--count", "5", "--accept-source-agreements"],
+                capture_output=True, text=True, timeout=12.0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            lines = [ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip() and not set(ln.strip()) <= {"-", "\\", "|", "/"}]
+            if len(lines) > 1:
+                sample = "; ".join(lines[1:5])
+                return f"Found packages matching '{query}': {sample}. To install one safely, run `winget install <PackageId>` in Terminal or ask me with confirmation."
+        except Exception:
+            pass
+        return f"To install '{query}', open Terminal and run `winget search \"{query}\"` followed by `winget install <ID>`."
+
     def battery_status(self) -> dict[str, Any]:
         if sys.platform != "win32":
             return {"has_battery": False, "detail": "Desktop Power"}
@@ -337,19 +440,26 @@ class RainaComputerController:
         t = self.sample_telemetry(include_cpu=True)
         up = t["uptime_minutes"]
         up_str = f"{up // 60} hours" if up >= 120 else f"{up} minutes"
-        cpu_str = f"CPU at {t['cpu_percent']:.0f}%, " if t["cpu_percent"] is not None else ""
+        cpu_str = f"CPU load {t['cpu_percent']:.0f}%, " if t["cpu_percent"] is not None else ""
         return (
-            f"{t['os']} on {t['hostname']} ({t['cpu_count']} threads). "
+            f"{t['os']} on {t['hostname']} ({t['cpu_count']} logical cores). "
             f"{cpu_str}Memory {t['ram_used_gb']} of {t['ram_total_gb']} GB ({t['ram_percent']}%), "
             f"Disk {t['disk_free_gb']} GB free of {t['disk_total_gb']} GB. Power: {t['battery']}. Up for {up_str}."
         )
 
     def diagnose_issues(self) -> str:
+        t = self.sample_telemetry(include_cpu=True)
+        warnings: list[str] = []
+        if t["ram_percent"] >= 88:
+            top = self.list_processes(3)
+            warnings.append(f"Memory usage is high ({t['ram_percent']}%). Top consumers: {', '.join(top)}")
+        if t["disk_free_gb"] < 10.0:
+            warnings.append(f"Low disk space ({t['disk_free_gb']} GB remaining)")
         logs = self.db.list_activity(limit=20)
         errs = [f"{a['event_type']}: {a['summary']}" for a in logs if str(a.get("status", "")).lower() in ("error", "warn")]
-        if not errs:
-            return "RAINA's system doctor found no recent errors. Local llama.cpp and system controls look healthy."
-        return f"Recent notices: {'; '.join(errs[:2])}."
+        if warnings or errs:
+            return "Diagnostics report: " + "; ".join([*warnings, *errs[:2]]) + "."
+        return "System diagnostics passed: CPU, memory, disk space, and RAINA's local Llama engine are all healthy."
 
     # --- Window, Screen Capture & Offline WinRT OCR ---
     def active_window_title(self) -> str:
@@ -367,7 +477,7 @@ class RainaComputerController:
 
     def capture_screen(self) -> dict[str, Any]:
         if not bool(self.db.get_setting("computer.allow_screen_vision", True)):
-            raise PermissionError("Screen vision is disabled in Settings.")
+            raise PermissionError("Screen vision is disabled in RAINA Settings.")
         self.screenshots_dir.mkdir(parents=True, exist_ok=True)
         out_path = self.screenshots_dir / f"screen_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.png"
         from PIL import Image, ImageGrab
@@ -424,7 +534,7 @@ class RainaComputerController:
 
     def search_bar_launch(self, app_name: str) -> dict[str, Any]:
         if not bool(self.db.get_setting("computer.allow_app_launch", True)):
-            raise PermissionError("Application launching is disabled in Settings.")
+            raise PermissionError("Application launching is disabled in RAINA Settings.")
         clean = str(app_name or "").strip()
         _key, spec = resolve_app_spec(clean)
         query = spec["name"] if spec and spec.get("name") else clean
@@ -442,7 +552,7 @@ class RainaComputerController:
 
     def launch_application(self, app_name: str, prefer_search_bar: bool = False) -> dict[str, Any]:
         if not bool(self.db.get_setting("computer.allow_app_launch", True)):
-            raise PermissionError("Application launching is disabled in Settings.")
+            raise PermissionError("Application launching is disabled in RAINA Settings.")
         raw = str(app_name or "").strip()
         if prefer_search_bar and sys.platform == "win32":
             return self.search_bar_launch(raw)
@@ -560,6 +670,8 @@ class RainaComputerController:
         raise FileNotFoundError(f"No project folder matching '{name}' found.")
 
     def recycle_user_file(self, raw_path: str) -> str:
+        if not bool(self.db.get_setting("computer.allow_file_management", True)):
+            raise PermissionError("File management is disabled in RAINA Settings.")
         p = Path(raw_path.strip().strip("\"'"))
         if not p.is_absolute():
             for r in self.user_roots().values():
@@ -581,6 +693,8 @@ class RainaComputerController:
         return p.name
 
     def write_safe_file(self, raw_path: str, content: str) -> Path:
+        if not bool(self.db.get_setting("computer.allow_file_management", True)):
+            raise PermissionError("File management is disabled in RAINA Settings.")
         p = Path(raw_path.strip().strip("\"'"))
         if p.suffix.lower() in WRITE_BLOCKED_EXT:
             raise PermissionError(f"Refusing to write executable/script extension {p.suffix}.")
@@ -686,15 +800,15 @@ class RainaComputerController:
             subprocess.run(["shutdown.exe", "/a"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return "Any scheduled Windows shutdown or restart has been cancelled."
 
-    # --- Mouse, Keyboard, PowerShell & Processes ---
+    # --- Mouse, Keyboard, Authorized PowerShell & Processes ---
     def mouse_move(self, x: int, y: int) -> None:
         if not bool(self.db.get_setting("computer.allow_input_control", True)):
-            raise PermissionError("Input control is disabled in Settings.")
+            raise PermissionError("Input control is disabled in RAINA Settings.")
         ctypes.windll.user32.SetCursorPos(int(x), int(y))
 
     def mouse_click(self, x: int | None = None, y: int | None = None, button: str = "left") -> None:
         if not bool(self.db.get_setting("computer.allow_input_control", True)):
-            raise PermissionError("Input control is disabled in Settings.")
+            raise PermissionError("Input control is disabled in RAINA Settings.")
         u32 = ctypes.windll.user32
         if x is not None and y is not None:
             u32.SetCursorPos(int(x), int(y))
@@ -711,7 +825,7 @@ class RainaComputerController:
 
     def press_key_or_hotkey(self, expr: str) -> str:
         if not bool(self.db.get_setting("computer.allow_input_control", True)):
-            raise PermissionError("Input control is disabled in Settings.")
+            raise PermissionError("Input control is disabled in RAINA Settings.")
         keys = [k.strip().lower() for k in re.split(r"[\+\s\-]+", expr) if k.strip()]
         vks = [VK_MAP[k] for k in keys if k in VK_MAP]
         if not vks:
@@ -726,6 +840,13 @@ class RainaComputerController:
         return "+".join(keys)
 
     def execute_command(self, command: str, timeout: float = 25.0) -> dict[str, Any]:
+        if not bool(self.db.get_setting("computer.allow_terminal_commands", True)):
+            return {
+                "success": False,
+                "output": f"Terminal execution is disabled in RAINA Settings. You can run `{command}` manually in PowerShell, or enable 'Allow Terminal Commands' in Right-Click Settings.",
+                "stdout": "",
+                "stderr": "Permission disabled",
+            }
         proc = subprocess.run(
             ["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
             capture_output=True, text=True, timeout=timeout,

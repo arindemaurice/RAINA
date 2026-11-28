@@ -6,14 +6,16 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-# Ensure ryna_icon.ico exists in robot\appearance\assets
-$icoPath = Join-Path $root "robot\appearance\assets\ryna_icon.ico"
+# Ensure raina_icon.ico exists in robot\appearance\assets
+$icoPath = Join-Path $root "robot\appearance\assets\raina_icon.ico"
 if (-not (Test-Path $icoPath)) {
-    python -c "from PIL import Image; im=Image.open(r'robot\appearance\assets\ryna_head.png').convert('RGBA'); im.save(r'robot\appearance\assets\ryna_icon.ico', sizes=[(256,256),(128,128),(64,64),(32,32),(16,16)])"
+    python -c "from PIL import Image; im=Image.open(r'robot\appearance\assets\raina_head.png').convert('RGBA'); im.save(r'robot\appearance\assets\raina_icon.ico', sizes=[(256,256),(128,128),(64,64),(32,32),(16,16)])"
 }
 
 Write-Host "==> Building standalone RAINA.exe via PyInstaller..." -ForegroundColor Cyan
-python -m PyInstaller --noconfirm --clean RAINA.spec
+$workDir = Join-Path $env:TEMP "raina_pyi_work"
+Remove-Item (Join-Path $root "dist\RAINA") -Recurse -Force -ErrorAction SilentlyContinue
+python -m PyInstaller --noconfirm --workpath $workDir RAINA.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 
 $distDir = Join-Path $root "dist\RAINA"

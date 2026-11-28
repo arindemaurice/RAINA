@@ -16,8 +16,8 @@ if ($cert -and (Test-Path "dist\RAINA\RAINA.exe")) {
     Write-Host "[SIGNED] dist\RAINA\RAINA.exe" -ForegroundColor Green
 }
 
-# 2. Gracefully stop any running RAINA instance (leave user's separate RYNA untouched!)
-Get-Process -Name "RAINA" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# 2. Gracefully stop any running RAINA instance & its local llama-server child process
+Get-Process -Name "RAINA", "llama-server" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match "raina" -and $_.CommandLine -match "desktop_companion" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

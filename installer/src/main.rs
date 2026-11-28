@@ -82,7 +82,7 @@ fn main() {
     }
 
     let launcher = target.join("Start-RAINA.vbs");
-    let icon = target.join("robot").join("appearance").join("assets").join("ryna_icon.ico");
+    let icon = target.join("robot").join("appearance").join("assets").join("raina_icon.ico");
     let uninstall = target.join("Uninstall-RAINA.bat");
     let _ = fs::write(
         &uninstall,

@@ -26,9 +26,6 @@ def resolve_asset_dir() -> Path:
         cand = base / "robot" / "appearance" / "assets"
         if cand.is_dir():
             return cand
-        ryna_cand = base / "app" / "desktop" / "assets"
-        if ryna_cand.is_dir():
-            return ryna_cand
     return RUNTIME_ROOT / "robot" / "appearance" / "assets"
 
 
@@ -132,7 +129,7 @@ def create_desktop_shortcut(project_root: Path) -> Path:
         target = find_pythonw()
         args = f'"{(project_root / "apps" / "desktop_companion" / "main.py").resolve()}"'
         wd = str(project_root.resolve())
-    icon = resolve_asset_dir() / "ryna_icon.ico"
+    icon = resolve_asset_dir() / "raina_icon.ico"
 
     def esc(s: str) -> str:
         return s.replace("'", "''")

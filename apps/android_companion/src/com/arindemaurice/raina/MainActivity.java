@@ -44,9 +44,12 @@ import java.util.Locale;
 
 /**
  * RAINA Mobile Companion - Author: Arinde Maurice.
- * Features Original RYNA + All 3 Canonical RAINA 3D Robots + 3 Custom Vector Skins,
- * instant visual robot switcher bar, PC Quick Remote (Vol+, Vol-, Mute, Desktop, Screen, Health, Sit, Walk),
- * tap-on-robot Settings, RYNA 8 Color Themes + 16.7M custom color mixer, offline TTS, and zero-PIN LAN PC bridge.
+ * Features RAINA Classic + All 3 Canonical RAINA 3D Robots + 3 Custom Vector
+ * Skins,
+ * instant visual robot switcher bar, PC Quick Remote (Vol+, Vol-, Mute,
+ * Desktop, Screen, Health, Sit, Walk),
+ * tap-on-robot Settings, 8 Color Themes + 16.7M custom color mixer, offline
+ * TTS, and zero-PIN LAN PC bridge.
  */
 public class MainActivity extends Activity {
     static final int BG = Color.parseColor("#060D19");
@@ -58,7 +61,7 @@ public class MainActivity extends Activity {
     static final int MUTED = Color.parseColor("#94A3B8");
 
     static final String[] ROBOT_NAMES = {
-            "Original RYNA",
+            "RAINA Classic",
             "RAINA Hover-Pod",
             "RAINA Bipedal",
             "RAINA Analyst",
@@ -68,7 +71,7 @@ public class MainActivity extends Activity {
     };
 
     static final String[] ROBOT_IDS = {
-            "ryna_classic",
+            "raina_classic",
             "astra_hover_pod",
             "aero_bipedal",
             "cyber_analyst",
@@ -78,14 +81,14 @@ public class MainActivity extends Activity {
     };
 
     static final String[][] PRESETS = {
-            {"Original", "#F6F9FF", "#1A2352", "#4DF7FF", "#7B61FF"},
-            {"Cyan",     "#E6EDF5", "#1A2352", "#00E5FF", "#00D9F5"},
-            {"Blue",     "#E6EDF5", "#1E3A8A", "#2979FF", "#3B82F6"},
-            {"Green",    "#1E2623", "#344E41", "#00E676", "#10B981"},
-            {"Gold",     "#F5E6C8", "#1F242D", "#FFAB00", "#FB8500"},
-            {"Red",      "#F8FAFC", "#D90429", "#FF1744", "#EF233C"},
-            {"Violet",   "#241B35", "#3C2A5C", "#D500F9", "#9D4EDD"},
-            {"Pink",     "#FFF0F5", "#590D22", "#FF4081", "#FF758F"},
+            { "Original", "#F6F9FF", "#1A2352", "#4DF7FF", "#7B61FF" },
+            { "Cyan", "#E6EDF5", "#1A2352", "#00E5FF", "#00D9F5" },
+            { "Blue", "#E6EDF5", "#1E3A8A", "#2979FF", "#3B82F6" },
+            { "Green", "#1E2623", "#344E41", "#00E676", "#10B981" },
+            { "Gold", "#F5E6C8", "#1F242D", "#FFAB00", "#FB8500" },
+            { "Red", "#F8FAFC", "#D90429", "#FF1744", "#EF233C" },
+            { "Violet", "#241B35", "#3C2A5C", "#D500F9", "#9D4EDD" },
+            { "Pink", "#FFF0F5", "#590D22", "#FF4081", "#FF758F" },
     };
 
     SharedPreferences prefs;
@@ -158,7 +161,8 @@ public class MainActivity extends Activity {
         hdr.addView(gear);
         root.addView(hdr);
 
-        // Visible One-Tap Robot Switcher Strip (Original RYNA + All 3 RAINA Images + Vector Skins)
+        // Visible One-Tap Robot Switcher Strip (Original RYNA + All 3 RAINA Images +
+        // Vector Skins)
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout.LayoutParams hsvLp = new LinearLayout.LayoutParams(-1, -2);
@@ -188,14 +192,14 @@ public class MainActivity extends Activity {
         LinearLayout qRow = new LinearLayout(this);
         qRow.setOrientation(LinearLayout.HORIZONTAL);
         String[][] quicks = {
-                {"Vol +", "volume_up", ""},
-                {"Vol -", "volume_down", ""},
-                {"Mute", "mute", ""},
-                {"Desktop", "desktop", ""},
-                {"Screen", "screenshot", ""},
-                {"Health", "health", ""},
-                {"Sit", "pose", "sit"},
-                {"Walk", "pose", "walk"}
+                { "Vol +", "volume_up", "" },
+                { "Vol -", "volume_down", "" },
+                { "Mute", "mute", "" },
+                { "Desktop", "desktop", "" },
+                { "Screen", "screenshot", "" },
+                { "Health", "health", "" },
+                { "Sit", "pose", "sit" },
+                { "Walk", "pose", "walk" }
         };
         for (final String[] q : quicks) {
             Button qb = btn(q[0], INPUT, CYAN);
@@ -221,7 +225,8 @@ public class MainActivity extends Activity {
         replyView.setBackground(rounded(CARD, BORDER, 10));
         replyView.setPadding(dp(10), dp(8), dp(10), dp(8));
         replyView.setMinLines(2);
-        replyView.setText("Hi! Switch between Original RYNA and all RAINA robots above, or tap me to customise colors, voice & PC Wi-Fi link.");
+        replyView.setText(
+                "Hi, I'm RAINA! Switch between all 7 RAINA robots above, or tap me to customise colors, voice & PC Wi-Fi link.");
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = dp(4);
         root.addView(replyView, rl);
@@ -248,7 +253,8 @@ public class MainActivity extends Activity {
 
         Button stop = btn("Stop", Color.parseColor("#3B1D28"), Color.parseColor("#F87171"));
         stop.setOnClickListener(v -> {
-            if (tts != null) tts.stop();
+            if (tts != null)
+                tts.stop();
             robot.talking = false;
             robot.thinking = false;
             postJson("/api/interrupt", "{}", null);
@@ -294,7 +300,8 @@ public class MainActivity extends Activity {
             clp.rightMargin = dp(6);
             switcherRow.addView(chip, clp);
         }
-        activeBotLabel.setText("Active Robot: " + ROBOT_NAMES[Math.max(0, Math.min(robot.format, ROBOT_NAMES.length - 1))]);
+        activeBotLabel
+                .setText("Active Robot: " + ROBOT_NAMES[Math.max(0, Math.min(robot.format, ROBOT_NAMES.length - 1))]);
     }
 
     void selectRobotFormat(int fmt, boolean syncPc) {
@@ -362,7 +369,8 @@ public class MainActivity extends Activity {
 
     String base() {
         String ip = prefs.getString("ip", "").trim();
-        if (ip.isEmpty()) return null;
+        if (ip.isEmpty())
+            return null;
         if (ip.startsWith("http://") || ip.startsWith("https://")) {
             return ip.endsWith("/") ? ip.substring(0, ip.length() - 1) : ip;
         }
@@ -376,7 +384,8 @@ public class MainActivity extends Activity {
     void getJson(String path, Cb cb) {
         final String b = base();
         if (b == null) {
-            if (cb != null) ui.post(() -> cb.done(null, "No PC IP configured"));
+            if (cb != null)
+                ui.post(() -> cb.done(null, "No PC IP configured"));
             return;
         }
         new Thread(() -> {
@@ -387,23 +396,27 @@ public class MainActivity extends Activity {
                 c.setReadTimeout(5000);
                 c.setRequestMethod("GET");
                 int code = c.getResponseCode();
-                BufferedReader r = new BufferedReader(new InputStreamReader(code >= 400 ? c.getErrorStream() : c.getInputStream()));
+                BufferedReader r = new BufferedReader(
+                        new InputStreamReader(code >= 400 ? c.getErrorStream() : c.getInputStream()));
                 StringBuilder sb = new StringBuilder();
                 String ln;
-                while ((ln = r.readLine()) != null) sb.append(ln);
+                while ((ln = r.readLine()) != null)
+                    sb.append(ln);
                 out = sb.toString();
             } catch (Exception e) {
                 err = "Cannot reach PC (" + e.getClass().getSimpleName() + ")";
             }
             final String fo = out, fe = err;
-            if (cb != null) ui.post(() -> cb.done(fo, fe));
+            if (cb != null)
+                ui.post(() -> cb.done(fo, fe));
         }).start();
     }
 
     void postJson(String path, String jsonBody, Cb cb) {
         final String b = base();
         if (b == null) {
-            if (cb != null) ui.post(() -> cb.done(null, "No PC IP configured"));
+            if (cb != null)
+                ui.post(() -> cb.done(null, "No PC IP configured"));
             return;
         }
         new Thread(() -> {
@@ -420,16 +433,19 @@ public class MainActivity extends Activity {
                 os.write(payload);
                 os.close();
                 int code = c.getResponseCode();
-                BufferedReader r = new BufferedReader(new InputStreamReader(code >= 400 ? c.getErrorStream() : c.getInputStream()));
+                BufferedReader r = new BufferedReader(
+                        new InputStreamReader(code >= 400 ? c.getErrorStream() : c.getInputStream()));
                 StringBuilder sb = new StringBuilder();
                 String ln;
-                while ((ln = r.readLine()) != null) sb.append(ln);
+                while ((ln = r.readLine()) != null)
+                    sb.append(ln);
                 out = sb.toString();
             } catch (Exception e) {
                 err = "Cannot reach PC (" + e.getClass().getSimpleName() + ")";
             }
             final String fo = out, fe = err;
-            if (cb != null) ui.post(() -> cb.done(fo, fe));
+            if (cb != null)
+                ui.post(() -> cb.done(fo, fe));
         }).start();
     }
 
@@ -455,7 +471,8 @@ public class MainActivity extends Activity {
                     try {
                         String det = new JSONObject(body).optString("detail", "Done.");
                         setReply(det);
-                        if (prefs.getBoolean("speak", true)) speak(det);
+                        if (prefs.getBoolean("speak", true))
+                            speak(det);
                     } catch (Exception ignored) {
                     }
                 }
@@ -465,12 +482,14 @@ public class MainActivity extends Activity {
     }
 
     void sendCommand(String text) {
-        if (text.isEmpty()) return;
+        if (text.isEmpty())
+            return;
         input.setText("");
         if (base() == null) {
             String localMsg = handleLocalStandaloneCommand(text);
             setReply(localMsg);
-            if (prefs.getBoolean("speak", true)) speak(localMsg);
+            if (prefs.getBoolean("speak", true))
+                speak(localMsg);
             return;
         }
         robot.thinking = true;
@@ -487,7 +506,8 @@ public class MainActivity extends Activity {
                         String rep = new JSONObject(body).optString("reply", "Done.");
                         lastReply = rep;
                         setReply(rep);
-                        if (prefs.getBoolean("speak", true)) speak(rep);
+                        if (prefs.getBoolean("speak", true))
+                            speak(rep);
                     } catch (Exception e) {
                         setReply(body);
                     }
@@ -499,9 +519,9 @@ public class MainActivity extends Activity {
 
     String handleLocalStandaloneCommand(String text) {
         String low = text.toLowerCase(Locale.ROOT);
-        if (low.contains("ryna")) {
+        if (low.contains("classic")) {
             selectRobotFormat(0, false);
-            return "Switched to Original RYNA! Tap Settings to enter your PC Wi-Fi IP.";
+            return "Switched to RAINA Classic! Tap Settings to enter your PC Wi-Fi IP.";
         }
         if (low.contains("hover") || low.contains("pod")) {
             selectRobotFormat(1, false);
@@ -515,14 +535,16 @@ public class MainActivity extends Activity {
             selectRobotFormat(3, false);
             return "Switched to RAINA Cyber-Analyst!";
         }
-        return "I am RAINA (" + ROBOT_NAMES[robot.format] + "). To control your Windows PC or chat with local llama.cpp, tap \u2699 Settings and enter your PC IP (shown in RAINA Settings on PC).";
+        return "I'm RAINA (" + ROBOT_NAMES[robot.format]
+                + "). To control your Windows PC or chat with my local Llama engine, tap \u2699 Settings and enter your PC IP.";
     }
 
     void startPolling() {
         ui.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (!polling) return;
+                if (!polling)
+                    return;
                 if (base() != null) {
                     getJson("/api/status", (body, err) -> {
                         if (err != null) {
@@ -531,8 +553,12 @@ public class MainActivity extends Activity {
                             try {
                                 JSONObject j = new JSONObject(body);
                                 JSONObject t = j.optJSONObject("telemetry");
-                                String ram = t != null ? (" \u00B7 RAM " + t.optString("ram_used_gb") + "/" + t.optString("ram_total_gb") + " GB") : "";
-                                statusView.setText("Connected to PC \u00B7 " + j.optString("pose", "ready").toUpperCase(Locale.ROOT) + ram);
+                                String ram = t != null
+                                        ? (" \u00B7 RAM " + t.optString("ram_used_gb") + "/"
+                                                + t.optString("ram_total_gb") + " GB")
+                                        : "";
+                                statusView.setText("Connected to PC \u00B7 "
+                                        + j.optString("pose", "ready").toUpperCase(Locale.ROOT) + ram);
                                 String r = j.optString("last_reply", "");
                                 if (!r.isEmpty() && !r.equals(lastReply) && !robot.thinking) {
                                     lastReply = r;
@@ -553,7 +579,8 @@ public class MainActivity extends Activity {
     }
 
     void speak(String text) {
-        if (!ttsReady) return;
+        if (!ttsReady)
+            return;
         float pitch = 1f + prefs.getInt("pitch", 0) * 0.05f;
         float rate = prefs.getInt("speed10", 10) / 10f;
         tts.setPitch(Math.max(0.5f, pitch));
@@ -562,12 +589,14 @@ public class MainActivity extends Activity {
         p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, prefs.getInt("volume", 95) / 100f);
         robot.talking = true;
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, p, "raina");
-        ui.postDelayed(() -> robot.talking = false, (long) Math.min(15000f, 600f + text.length() * 65f / Math.max(1f, rate)));
+        ui.postDelayed(() -> robot.talking = false,
+                (long) Math.min(15000f, 600f + text.length() * 65f / Math.max(1f, rate)));
     }
 
     void listen() {
         try {
-            if (tts != null) tts.stop();
+            if (tts != null)
+                tts.stop();
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
@@ -583,7 +612,8 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == 77 && res == RESULT_OK && data != null) {
             ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (r != null && !r.isEmpty()) sendCommand(r.get(0));
+            if (r != null && !r.isEmpty())
+                sendCommand(r.get(0));
         }
     }
 
@@ -621,8 +651,11 @@ public class MainActivity extends Activity {
     }
 
     abstract class Chg implements SeekBar.OnSeekBarChangeListener {
-        public void onStartTrackingTouch(SeekBar s) {}
-        public void onStopTrackingTouch(SeekBar s) {}
+        public void onStartTrackingTouch(SeekBar s) {
+        }
+
+        public void onStopTrackingTouch(SeekBar s) {
+        }
     }
 
     void showSettings() {
@@ -636,7 +669,8 @@ public class MainActivity extends Activity {
         // 1. PC Wi-Fi Link (Zero PIN needed on LAN!)
         box.addView(label("LINK TO RAINA ON YOUR PC (SAME WI-FI / HOTSPOT)"));
         EditText ip = field("PC IP (e.g. 192.168.1.20)", prefs.getString("ip", ""), InputType.TYPE_CLASS_TEXT);
-        EditText port = field("Port (default 8765)", String.valueOf(prefs.getInt("port", 8765)), InputType.TYPE_CLASS_NUMBER);
+        EditText port = field("Port (default 8765)", String.valueOf(prefs.getInt("port", 8765)),
+                InputType.TYPE_CLASS_NUMBER);
         box.addView(ip);
         box.addView(port);
         Button test = btn("Save & Connect to PC", CYAN, Color.BLACK);
@@ -645,13 +679,14 @@ public class MainActivity extends Activity {
                     .putString("ip", ip.getText().toString().trim())
                     .putInt("port", parseInt(port.getText().toString(), 8765))
                     .apply();
-            getJson("/api/status", (body, err) ->
-                    Toast.makeText(this, err != null ? "Failed: " + err : "Connected to RAINA on PC!", Toast.LENGTH_LONG).show());
+            getJson("/api/status", (body, err) -> Toast
+                    .makeText(this, err != null ? "Failed: " + err : "Connected to RAINA on PC!", Toast.LENGTH_LONG)
+                    .show());
         });
         box.addView(test);
 
         // 2. Robot Format Selector
-        box.addView(label("CHOOSE ROBOT (ORIGINAL RYNA + RAINA 3D & VECTOR)"));
+        box.addView(label("CHOOSE ROBOT (ALL 7 RAINA 3D & VECTOR ROBOTS)"));
         Spinner botSpin = new Spinner(this);
         botSpin.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ROBOT_NAMES));
         botSpin.setSelection(robot.format);
@@ -659,7 +694,9 @@ public class MainActivity extends Activity {
             public void onItemSelected(AdapterView<?> a, View v, int pos, long id) {
                 selectRobotFormat(pos, true);
             }
-            public void onNothingSelected(AdapterView<?> a) {}
+
+            public void onNothingSelected(AdapterView<?> a) {
+            }
         });
         box.addView(botSpin);
 
@@ -673,8 +710,8 @@ public class MainActivity extends Activity {
         });
         box.addView(walkChk);
 
-        // 3. RYNA 8 Color Themes
-        box.addView(label("RYNA & RAINA COLOR THEMES"));
+        // 3. RAINA 8 Color Themes
+        box.addView(label("RAINA COLOR THEMES"));
         LinearLayout pr1 = new LinearLayout(this), pr2 = new LinearLayout(this);
         for (int i = 0; i < PRESETS.length; i++) {
             final String[] ps = PRESETS[i];
@@ -707,20 +744,29 @@ public class MainActivity extends Activity {
         box.addView(label("CUSTOM COLOR MIXER (16.7M COLORS)"));
         Spinner zone = new Spinner(this);
         zone.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Eye / Glow Hue (All Robots)", "Shell (Vector Robots)", "Trim (Vector Robots)", "Core Aura"}));
+                new String[] { "Eye / Glow Hue (All Robots)", "Shell (Vector Robots)", "Trim (Vector Robots)",
+                        "Core Aura" }));
         box.addView(zone);
         final SeekBar[] sb = new SeekBar[3];
         final EditText hexField = field("#RRGGBB", "", InputType.TYPE_CLASS_TEXT);
-        final boolean[] busy = {false};
+        final boolean[] busy = { false };
         final Runnable[] apply = new Runnable[1];
         apply[0] = () -> {
-            if (busy[0]) return;
+            if (busy[0])
+                return;
             int c = Color.rgb(sb[0].getProgress(), sb[1].getProgress(), sb[2].getProgress());
             switch (zone.getSelectedItemPosition()) {
-                case 0: robot.eyes = c; break;
-                case 1: robot.shell = c; break;
-                case 2: robot.trim = c; break;
-                default: robot.core = c;
+                case 0:
+                    robot.eyes = c;
+                    break;
+                case 1:
+                    robot.shell = c;
+                    break;
+                case 2:
+                    robot.trim = c;
+                    break;
+                default:
+                    robot.core = c;
             }
             busy[0] = true;
             hexField.setText(hex(c));
@@ -728,7 +774,7 @@ public class MainActivity extends Activity {
             saveColors();
             robot.invalidate();
         };
-        String[] ch = {"Red", "Green", "Blue"};
+        String[] ch = { "Red", "Green", "Blue" };
         for (int i = 0; i < 3; i++) {
             TextView l = new TextView(this);
             l.setText(ch[i]);
@@ -736,7 +782,8 @@ public class MainActivity extends Activity {
             box.addView(l);
             sb[i] = seek(255, 0, new Chg() {
                 public void onProgressChanged(SeekBar s, int p, boolean user) {
-                    if (user) apply[0].run();
+                    if (user)
+                        apply[0].run();
                 }
             });
             box.addView(sb[i]);
@@ -752,7 +799,9 @@ public class MainActivity extends Activity {
                 hexField.setText(hex(c));
                 busy[0] = false;
             }
-            public void onNothingSelected(AdapterView<?> a) {}
+
+            public void onNothingSelected(AdapterView<?> a) {
+            }
         });
 
         // 5. Voice Customisation
@@ -765,7 +814,8 @@ public class MainActivity extends Activity {
         box.addView(sp);
 
         TextView pl = new TextView(this), sl = new TextView(this), vl = new TextView(this);
-        for (TextView t : new TextView[]{pl, sl, vl}) t.setTextColor(MUTED);
+        for (TextView t : new TextView[] { pl, sl, vl })
+            t.setTextColor(MUTED);
         pl.setText("Pitch: " + prefs.getInt("pitch", 0));
         sl.setText("Speed: " + (prefs.getInt("speed10", 10) / 10f) + "x");
         vl.setText("Volume: " + prefs.getInt("volume", 95) + "%");

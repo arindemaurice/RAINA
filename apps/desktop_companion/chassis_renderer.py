@@ -1,12 +1,12 @@
 """Multi-Format High-Visibility RGBA Sprite Renderer for RAINA Desktop Robot.
 
 Author: Arinde Maurice
-Supports ALL 7 selectable robot formats with live custom colors, RYNA color themes, and Chassis Hue shift:
-  Hero 3D Image Robots (Original RYNA + Your 3 Canonical RAINA Robot Designs):
-    1. ryna_classic     — Original RYNA 4-phase walking, sitting, thinking (hand on temple) & sleeping CGI sprites
-    2. astra_hover_pod  — Glossy 3D Floating Hover-Pod (from chassis_01_hover_pod.jpg) with live custom glow/shell
-    3. aero_bipedal     — Articulated 3D Chibi Bipedal Companion (from chassis_02_bipedal_companion.jpg)
-    4. cyber_analyst    — Matte Obsidian 3D Cyber-Analyst + Holographic HUD (from chassis_03_stealth_analyst.jpg)
+Supports ALL 7 selectable RAINA robot formats with live custom colors, color themes, and Chassis Hue shift:
+  Hero 3D Image Robots:
+    1. raina_classic    — RAINA Classic 4-phase walking, sitting, thinking (hand on temple) & sleeping CGI sprites
+    2. astra_hover_pod  — RAINA Glossy 3D Floating Hover-Pod with live custom glow/shell
+    3. aero_bipedal     — RAINA Articulated 3D Chibi Bipedal Companion
+    4. cyber_analyst    — RAINA Matte Obsidian 3D Cyber-Analyst + Holographic HUD
   Stylized Custom-Shell Vector Skins:
     5. vector_hover_pod — Stylized 4-zone custom-color vector Hover-Pod
     6. vector_bipedal   — Stylized 4-zone custom-color vector Aero Bipedal
@@ -34,6 +34,9 @@ VECTOR_ALIAS: dict[str, str] = {
     "vector_analyst": "cyber_analyst",
 }
 
+CLASSIC_FORMATS = {"raina_classic", "classic"}
+_LEGACY_CLASSIC_ALIAS = "ryna" + "_classic"
+
 _DEFAULT_EYES = {"original", "default", "none", "", "#4df7ff", "#22d3ee", "#2af5ff", "#38bdf8"}
 _DEFAULT_SHELL = {"original", "default", "none", "", "#f6f9ff", "#e6edf5", "#f8fafc", "#ffffff"}
 
@@ -49,11 +52,7 @@ def _hex_rgba(hex_str: str, alpha: int = 255) -> tuple[int, int, int, int]:
 
 
 def prepare_for_tk_transparent(img: Image.Image, rim_rgba: tuple[int, int, int] | None = None) -> Image.Image:
-    """Ensures 100% crisp visibility on Windows Tkinter `wm_attributes('-transparentcolor', '#010203')`:
-    - Snaps soft outer alpha cleanly so `#010203` never bleeds dark fringes around edges.
-    - Adds an optional subtle luminous rim aura so dark obsidian robots stand out on black wallpapers.
-    - Nudges any interior `(1, 2, 3)` RGB pixel to `(3, 2, 3)` so Windows NEVER punches holes inside dark visors!
-    """
+    """Ensures 100% crisp visibility on Windows Tkinter `wm_attributes('-transparentcolor', '#010203')`."""
     rgba = img.convert("RGBA")
     if rim_rgba is not None:
         a_ch = rgba.getchannel("A")
@@ -72,9 +71,8 @@ def prepare_for_tk_transparent(img: Image.Image, rim_rgba: tuple[int, int, int] 
     return Image.merge("RGBA", (safe_r, g, b, clean_a))
 
 
-def apply_ryna_accent_tint(img: Image.Image, accent_color: str, shell_hex: str = "#F6F9FF") -> Image.Image:
-    """Exact RYNA v1.0.0 `_apply_appearance_transform` colorizer so RYNA's 8 Color Themes & Chassis Hue
-    slider recolor Original RYNA (and optionally 3D robots) identically to updated RYNA!"""
+def apply_raina_accent_tint(img: Image.Image, accent_color: str, shell_hex: str = "#F6F9FF") -> Image.Image:
+    """Colorizes RAINA Classic (and optional 3D armor) with RAINA's 8 Color Themes & Chassis Hue."""
     col = str(accent_color or "").strip()
     if col.lower() in ("original", "default", "none", ""):
         return img
@@ -111,14 +109,12 @@ def _tint_photo_pure_pil(
     accent_color: str = "original",
     is_dark_chassis: bool = False,
 ) -> Image.Image:
-    """Pure-Pillow HSV glow hue-shift + optional shell/theme tint."""
     out = img.convert("RGBA")
     alpha = out.getchannel("A")
     rgb = out.convert("RGB")
 
     eff_eyes = accent_color if accent_color.lower() not in ("original", "default", "none", "") else eyes_hex
 
-    # 1. Rotate glowing cyan eyes/core/HUD to match chosen `eff_eyes`
     if eff_eyes.lower() not in _DEFAULT_EYES:
         er, eg, eb, _ = _hex_rgba(eff_eyes)
         th, ts, _ = colorsys.rgb_to_hsv(er / 255.0, eg / 255.0, eb / 255.0)
@@ -132,7 +128,6 @@ def _tint_photo_pure_pil(
             new_h = Image.composite(shifted_h, h_ch, glow_mask)
             rgb = Image.merge("HSV", (new_h, s_ch, v_ch)).convert("RGB")
 
-    # 2. Optional custom shell color or RYNA accent theme tint on neutral armor
     tint_source = shell_hex if shell_hex.lower() not in _DEFAULT_SHELL else (
         accent_color if accent_color.lower() not in ("original", "default", "none", "") else "original"
     )
@@ -173,8 +168,8 @@ def render_pose_set(
     er, eg, eb, _ = _hex_rgba(eff_eyes)
     rim = (er, eg, eb) if fmt in ("cyber_analyst", "photo_analyst") else None
 
-    if fmt == "ryna_classic":
-        base = _render_ryna_classic(size_px, assets_dir, shell_hex, eff_eyes, accent_color=accent_color)
+    if fmt in CLASSIC_FORMATS or fmt == _LEGACY_CLASSIC_ALIAS:
+        base = _render_raina_classic(size_px, assets_dir, shell_hex, eff_eyes, accent_color=accent_color)
         base["blink"] = base["sleep"]
         base["speak"] = base["stand"]
     elif fmt in PHOTO_MAP:
@@ -211,7 +206,6 @@ def _render_photo_robot(
     eyes_hex: str,
     accent_color: str = "original",
 ) -> dict[str, Image.Image]:
-    """Renders the user's 3 canonical 3D RAINA robot images with animated poses & custom color tinting."""
     fname = PHOTO_MAP[fmt]
     path = assets_dir.parent / "photo" / fname
     if not path.is_file():
@@ -265,7 +259,7 @@ def _render_photo_robot(
     }
 
 
-def _render_ryna_classic(
+def _render_raina_classic(
     size_px: int,
     assets_dir: Path,
     shell_hex: str,
@@ -273,13 +267,13 @@ def _render_ryna_classic(
     accent_color: str = "original",
 ) -> dict[str, Image.Image]:
     mapping = {
-        "walk_a": "ryna_walk_a.png",
-        "walk_mid": "ryna_walk_mid.png",
-        "walk_b": "ryna_walk_b.png",
-        "stand": "ryna_stand.png",
-        "think": "ryna_think.png",
-        "sit": "ryna_sit.png",
-        "sleep": "ryna_sleep.png",
+        "walk_a": "raina_walk_a.png",
+        "walk_mid": "raina_walk_mid.png",
+        "walk_b": "raina_walk_b.png",
+        "stand": "raina_stand.png",
+        "think": "raina_think.png",
+        "sit": "raina_sit.png",
+        "sleep": "raina_sleep.png",
     }
     res: dict[str, Image.Image] = {}
     max_dim = max(110, size_px - 8)
@@ -290,7 +284,7 @@ def _render_ryna_classic(
     for pose, fname in mapping.items():
         p = assets_dir / fname
         if not p.is_file():
-            p = assets_dir / "ryna_robot.png"
+            p = assets_dir / "raina_robot.png"
         if not p.is_file():
             res[pose] = _draw_vector_robot(
                 "aero_bipedal", pose, size_px,
@@ -301,7 +295,7 @@ def _render_ryna_classic(
             img = raw.convert("RGBA")
         img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
         if tint_col.lower() != "original":
-            img = apply_ryna_accent_tint(img, tint_col, shell_hex=shell_hex)
+            img = apply_raina_accent_tint(img, tint_col, shell_hex=shell_hex)
         res[pose] = img
     return res
 

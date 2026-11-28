@@ -1,10 +1,10 @@
 """Built-in RAINA Mobile Companion Web & APK Bridge (`apps/desktop_companion/mobile_bridge.py`).
 
 Author: Arinde Maurice
-Upgraded from `assistant-repo/app/desktop/phone_bridge.py` (`RYNA Mobile` Wi-Fi / Hotspot PWA):
+100% Local LAN Wi-Fi / Hotspot Companion Server for RAINA:
 - Auto-starts on port 8765 (fallback 8766 / random free port) when RAINA launches.
-- Serves the full dark futuristic **RAINA Mobile PWA** (`/`, `/manifest.json`, `/api/avatar.png` rendering
-  whichever of the 7 robots & custom colors is currently active on your PC!).
+- Serves the dark futuristic **RAINA Mobile PWA** (`/`, `/manifest.json`, `/api/avatar.png` rendering
+  whichever of the 7 RAINA robots & custom colors is currently active on your PC!).
 - Supports both the Android APK (`/api/status`, `/api/chat`, `/api/quick`, `/api/command`, `/api/interrupt`)
   and any phone browser over local Wi-Fi or Hotspot with zero cloud dependencies!
 """
@@ -114,7 +114,7 @@ MOBILE_HTML = """<!DOCTYPE html>
   <div class="card">
     <h3>SWITCH DESKTOP ROBOT AVATAR</h3>
     <div class="grid">
-      <button class="btn" onclick="setFmt('ryna_classic')">Orig RYNA</button>
+      <button class="btn" onclick="setFmt('raina_classic')">Classic</button>
       <button class="btn" onclick="setFmt('astra_hover_pod')">Hover-Pod</button>
       <button class="btn" onclick="setFmt('aero_bipedal')">Bipedal</button>
       <button class="btn" onclick="setFmt('cyber_analyst')">Analyst</button>
