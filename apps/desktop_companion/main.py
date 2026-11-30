@@ -26,7 +26,10 @@ if not getattr(sys, "frozen", False):
     if str(_ROOT) not in sys.path:
         sys.path.insert(0, str(_ROOT))
 
-from apps.desktop_companion.runtime_paths import RUNTIME_ROOT, SingleInstanceGuard
+from apps.desktop_companion.runtime_paths import RUNTIME_ROOT, SingleInstanceGuard, ensure_tcltk_runtime
+
+# Configure and verify TCL_LIBRARY / TK_LIBRARY BEFORE any module imports tkinter
+_TCLTK_ENV = ensure_tcltk_runtime()
 
 
 def main() -> None:
@@ -43,9 +46,15 @@ def main() -> None:
     log_file = log_dir / "last_launch.log"
 
     try:
+        ensure_tcltk_runtime()
         from apps.desktop_companion.robot_window import RainaDesktopRobot
 
-        log_file.write_text(f"[{datetime.now().isoformat()}] Starting RAINA Desktop Robot (root={RUNTIME_ROOT})...\n", encoding="utf-8")
+        log_file.write_text(
+            f"[{datetime.now().isoformat()}] Starting RAINA Desktop Robot "
+            f"(root={RUNTIME_ROOT}, TCL_LIBRARY={os.environ.get('TCL_LIBRARY', '')}, "
+            f"TK_LIBRARY={os.environ.get('TK_LIBRARY', '')})...\n",
+            encoding="utf-8",
+        )
         RainaDesktopRobot(RUNTIME_ROOT).run()
     except Exception:
         tb = traceback.format_exc()

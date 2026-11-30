@@ -19,6 +19,94 @@ BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().paren
 RUNTIME_ROOT = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parents[2]
 
 ERROR_ALREADY_EXISTS = 183
+_DLL_DIR_HANDLES: list[object] = []
+
+
+def ensure_tcltk_runtime() -> dict[str, str]:
+    """Resolve and validate TCL_LIBRARY and TK_LIBRARY before any Tkinter import.
+
+    Works identically across:
+    - PyInstaller `onedir` (`sys._MEIPASS` / `_internal` + `<exe_dir>/lib/tcl8.6`)
+    - PyInstaller `onefile` (`sys._MEIPASS` temp extraction folder)
+    - Arbitrary working directories (Desktop shortcut, Start Menu, Startup `.vbs`, PowerShell, Explorer)
+    - Source execution (`python` / `pythonw` on Windows 10 & Windows 11)
+    Never relies on hardcoded usernames or pre-configured user environment variables.
+    """
+
+    def _valid(dir_path: str | None, marker: str) -> bool:
+        if not dir_path:
+            return False
+        try:
+            return (Path(dir_path) / marker).is_file()
+        except OSError:
+            return False
+
+    roots: list[Path] = []
+    if IS_FROZEN:
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            roots.append(Path(meipass))
+        exe_dir = Path(sys.executable).resolve().parent
+        for cand_root in (exe_dir, exe_dir / "_internal"):
+            if cand_root not in roots:
+                roots.append(cand_root)
+    else:
+        for prefix in (getattr(sys, "base_prefix", ""), getattr(sys, "prefix", "")):
+            if prefix:
+                p = Path(prefix)
+                if p not in roots:
+                    roots.append(p)
+
+    if sys.platform == "win32":
+        for root in roots:
+            for dll_dir in (root, root / "DLLs", root / "bin"):
+                try:
+                    if (dll_dir / "tcl86t.dll").is_file() or (dll_dir / "_tkinter.pyd").is_file():
+                        if hasattr(os, "add_dll_directory"):
+                            _DLL_DIR_HANDLES.append(os.add_dll_directory(str(dll_dir)))
+                        cur_path = os.environ.get("PATH", "")
+                        dll_str = str(dll_dir)
+                        if dll_str.lower() not in cur_path.lower():
+                            os.environ["PATH"] = dll_str + os.pathsep + cur_path
+                except OSError:
+                    pass
+
+    tcl_subdirs = ("_tcl_data", os.path.join("lib", "tcl8.6"), os.path.join("tcl", "tcl8.6"), "tcl8.6")
+    tk_subdirs = ("_tk_data", os.path.join("lib", "tk8.6"), os.path.join("tcl", "tk8.6"), "tk8.6")
+
+    # In frozen builds, always prefer bundled Tcl/Tk over any stale system TCL_LIBRARY/TK_LIBRARY
+    if IS_FROZEN or not _valid(os.environ.get("TCL_LIBRARY"), "init.tcl"):
+        for root in roots:
+            hit = next((root / sub for sub in tcl_subdirs if _valid(str(root / sub), "init.tcl")), None)
+            if hit is not None:
+                os.environ["TCL_LIBRARY"] = str(hit)
+                break
+
+    if IS_FROZEN or not _valid(os.environ.get("TK_LIBRARY"), "tk.tcl"):
+        for root in roots:
+            hit = next((root / sub for sub in tk_subdirs if _valid(str(root / sub), "tk.tcl")), None)
+            if hit is not None:
+                os.environ["TK_LIBRARY"] = str(hit)
+                break
+
+    for root in roots:
+        for mod_sub in ("tcl8", os.path.join("lib", "tcl8"), os.path.join("tcl", "tcl8")):
+            mod_dir = root / mod_sub
+            try:
+                if mod_dir.is_dir():
+                    os.environ["TCLLIBPATH"] = str(mod_dir).replace("\\", "/")
+                    break
+            except OSError:
+                pass
+        else:
+            continue
+        break
+
+    return {
+        "TCL_LIBRARY": os.environ.get("TCL_LIBRARY", ""),
+        "TK_LIBRARY": os.environ.get("TK_LIBRARY", ""),
+        "TCLLIBPATH": os.environ.get("TCLLIBPATH", ""),
+    }
 
 
 def resolve_asset_dir() -> Path:

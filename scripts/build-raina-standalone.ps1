@@ -1,24 +1,63 @@
 <#
-.SYNOPSIS  Compiles standalone RAINA.exe (PyInstaller) and bundles local llama.cpp, Rust binaries, avatars, and offline STT.
+.SYNOPSIS  Compiles standalone RAINA.exe (PyInstaller) with verified Tcl/Tk 8.6.15 runtime, local llama.cpp, Rust binaries, avatars, and offline STT.
 .NOTES     Author: Arinde Maurice
+           Zero hardcoded user paths: dynamically resolves a verified Python 3.13 + Tcl/Tk 8.6 interpreter.
 #>
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+function Resolve-VerifiedTclTkPython {
+    $candidates = @()
+    if ($env:LOCALAPPDATA) {
+        $candidates += Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"
+    }
+    $cmdPy = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmdPy) { $candidates += $cmdPy.Source }
+    if ($env:ProgramFiles) {
+        $candidates += Join-Path $env:ProgramFiles "Python313\python.exe"
+    }
+
+    foreach ($py in ($candidates | Select-Object -Unique)) {
+        if (-not $py -or -not (Test-Path $py)) { continue }
+        $probe = & $py -c "import sys, pathlib, _tkinter, PyInstaller; bp=pathlib.Path(sys.base_prefix); ok=(bp/'tcl'/'tcl8.6'/'init.tcl').is_file() and (bp/'tcl'/'tk8.6'/'tk.tcl').is_file(); print('OK|' + str(bp) if ok else 'NO')" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $probe -like "OK|*") {
+            return @{
+                PythonExe  = $py
+                BasePrefix = ($probe -split "\|", 2)[1].Trim()
+            }
+        }
+    }
+    throw "Could not find a Python 3.x interpreter with complete Tcl/Tk 8.6 (init.tcl + tk.tcl) and PyInstaller installed."
+}
+
+$pyInfo = Resolve-VerifiedTclTkPython
+$pyExe  = $pyInfo.PythonExe
+$pyBase = $pyInfo.BasePrefix
+Write-Host "==> Using verified Python + Tcl/Tk build environment: $pyExe (base=$pyBase)" -ForegroundColor Cyan
+
 # Ensure raina_icon.ico exists in robot\appearance\assets
 $icoPath = Join-Path $root "robot\appearance\assets\raina_icon.ico"
 if (-not (Test-Path $icoPath)) {
-    python -c "from PIL import Image; im=Image.open(r'robot\appearance\assets\raina_head.png').convert('RGBA'); im.save(r'robot\appearance\assets\raina_icon.ico', sizes=[(256,256),(128,128),(64,64),(32,32),(16,16)])"
+    & $pyExe -c "from PIL import Image; im=Image.open(r'robot\appearance\assets\raina_head.png').convert('RGBA'); im.save(r'robot\appearance\assets\raina_icon.ico', sizes=[(256,256),(128,128),(64,64),(32,32),(16,16)])"
 }
 
 Write-Host "==> Building standalone RAINA.exe via PyInstaller..." -ForegroundColor Cyan
 $workDir = Join-Path $env:TEMP "raina_pyi_work"
 Remove-Item (Join-Path $root "dist\RAINA") -Recurse -Force -ErrorAction SilentlyContinue
-python -m PyInstaller --noconfirm --workpath $workDir RAINA.spec
+& $pyExe -m PyInstaller --noconfirm --clean --workpath $workDir RAINA.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 
 $distDir = Join-Path $root "dist\RAINA"
+
+# Mirror canonical lib\tcl8.6 and lib\tk8.6 beside RAINA.exe so even C-level Tcl fallback always resolves init.tcl
+New-Item -ItemType Directory -Force "$distDir\lib\tcl8.6", "$distDir\lib\tk8.6" | Out-Null
+Copy-Item "$pyBase\tcl\tcl8.6\*" "$distDir\lib\tcl8.6\" -Recurse -Force
+Copy-Item "$pyBase\tcl\tk8.6\*"  "$distDir\lib\tk8.6\"  -Recurse -Force
+if (Test-Path "$pyBase\tcl\tcl8") {
+    New-Item -ItemType Directory -Force "$distDir\lib\tcl8" | Out-Null
+    Copy-Item "$pyBase\tcl\tcl8\*" "$distDir\lib\tcl8\" -Recurse -Force
+}
 
 # Copy editable avatar folders directly alongside RAINA.exe so 'Open Avatar Folder' works cleanly
 New-Item -ItemType Directory -Force "$distDir\robot\appearance\assets", "$distDir\robot\appearance\photo", "$distDir\database" | Out-Null
@@ -57,4 +96,21 @@ if (Test-Path $hfCache) {
 }
 
 Copy-Item "Start-RAINA.vbs" "$distDir\Start-RAINA.vbs" -Force
-Write-Host "[OK] Standalone RAINA build ready at: $distDir\RAINA.exe" -ForegroundColor Green
+
+# Post-build verification of Tcl/Tk runtime completeness
+$requiredTclFiles = @(
+    "$distDir\_internal\_tcl_data\init.tcl",
+    "$distDir\_internal\_tk_data\tk.tcl",
+    "$distDir\lib\tcl8.6\init.tcl",
+    "$distDir\lib\tk8.6\tk.tcl",
+    "$distDir\_internal\tcl86t.dll",
+    "$distDir\_internal\tk86t.dll",
+    "$distDir\_internal\_tkinter.pyd"
+)
+foreach ($req in $requiredTclFiles) {
+    if (-not (Test-Path $req)) {
+        throw "Post-build Tcl/Tk verification failed: missing $req"
+    }
+}
+
+Write-Host "[OK] Verified Tcl/Tk 8.6 bundle (init.tcl + tk.tcl + DLLs) and standalone RAINA.exe at: $distDir\RAINA.exe" -ForegroundColor Green

@@ -1,34 +1,74 @@
 # -*- mode: python ; coding: utf-8 -*-
+"""Hardened Standalone PyInstaller Specification for RAINA (`RAINA.spec`).
+
+Author: Arinde Maurice
+Permanent Tcl/Tk 8.6 Packaging Guarantees:
+- Resolves all project and Python Tcl/Tk paths dynamically (zero hardcoded usernames or machine paths).
+- Verifies at build time that `init.tcl`, `tk.tcl`, `tcl86t.dll`, `tk86t.dll`, and `_tkinter.pyd` exist.
+- Bundles Tcl/Tk 8.6 into BOTH PyInstaller's `_tcl_data` / `_tk_data` AND Tcl's native `lib/tcl8.6` / `lib/tk8.6`
+  fallback layout, and registers `packaging/pyi_rth_tcltk.py` as an early runtime hook.
+"""
+
 import os
+from pathlib import Path
+import sys
 from PyInstaller.utils.hooks import collect_all
 
-root = os.path.abspath('.')
+root = os.path.abspath(SPECPATH)
+base_prefix = Path(getattr(sys, "base_prefix", sys.prefix)).resolve()
+tcl_root = base_prefix / "tcl"
+dlls_root = base_prefix / "DLLs"
+
+tcl86_dir = tcl_root / "tcl8.6"
+tk86_dir = tcl_root / "tk8.6"
+if not (tcl86_dir / "init.tcl").is_file():
+    raise SystemExit(f"FATAL: Missing Tcl 8.6 init.tcl at {tcl86_dir / 'init.tcl'}. Build with a complete Python 3.13 installation.")
+if not (tk86_dir / "tk.tcl").is_file():
+    raise SystemExit(f"FATAL: Missing Tk 8.6 tk.tcl at {tk86_dir / 'tk.tcl'}. Build with a complete Python 3.13 installation.")
 
 datas = [
-    (os.path.join(root, 'robot', 'appearance', 'assets'), 'robot/appearance/assets'),
-    (os.path.join(root, 'robot', 'appearance', 'photo'), 'robot/appearance/photo'),
-]
-binaries = []
-hiddenimports = [
-    'PIL._tkinter_finder',
-    'tkinter',
-    'tkinter.ttk',
-    'tkinter.colorchooser',
-    'tkinter.filedialog',
-    'tkinter.messagebox',
-    'tkinter.simpledialog',
-    'apps.desktop_companion.robot_window',
-    'apps.desktop_companion.settings_panel',
-    'apps.desktop_companion.mobile_bridge',
-    'apps.desktop_companion.system_bridge',
-    'apps.desktop_companion.computer_control',
-    'apps.desktop_companion.voice_engine',
-    'apps.desktop_companion.chassis_renderer',
-    'apps.desktop_companion.database_store',
-    'apps.desktop_companion.runtime_paths',
+    (os.path.join(root, "robot", "appearance", "assets"), "robot/appearance/assets"),
+    (os.path.join(root, "robot", "appearance", "photo"), "robot/appearance/photo"),
+    # Bundle Tcl/Tk in BOTH PyInstaller _tcl_data/_tk_data AND canonical lib/tcl8.6 + lib/tk8.6
+    (str(tcl86_dir), "_tcl_data"),
+    (str(tk86_dir), "_tk_data"),
+    (str(tcl86_dir), "lib/tcl8.6"),
+    (str(tk86_dir), "lib/tk8.6"),
 ]
 
-for pkg in ('faster_whisper', 'ctranslate2', 'tokenizers', 'sounddevice', 'pystray', 'mss'):
+for extra_tcl_sub in ("tcl8", "dde1.4", "reg1.3"):
+    sub_path = tcl_root / extra_tcl_sub
+    if sub_path.is_dir():
+        datas.append((str(sub_path), extra_tcl_sub))
+        datas.append((str(sub_path), f"lib/{extra_tcl_sub}"))
+
+binaries = []
+for dll_name in ("tcl86t.dll", "tk86t.dll", "_tkinter.pyd", "zlib1.dll", "libffi-8.dll"):
+    dll_path = dlls_root / dll_name
+    if dll_path.is_file():
+        binaries.append((str(dll_path), "."))
+
+hiddenimports = [
+    "_tkinter",
+    "PIL._tkinter_finder",
+    "tkinter",
+    "tkinter.ttk",
+    "tkinter.colorchooser",
+    "tkinter.filedialog",
+    "tkinter.messagebox",
+    "tkinter.simpledialog",
+    "apps.desktop_companion.robot_window",
+    "apps.desktop_companion.settings_panel",
+    "apps.desktop_companion.mobile_bridge",
+    "apps.desktop_companion.system_bridge",
+    "apps.desktop_companion.computer_control",
+    "apps.desktop_companion.voice_engine",
+    "apps.desktop_companion.chassis_renderer",
+    "apps.desktop_companion.database_store",
+    "apps.desktop_companion.runtime_paths",
+]
+
+for pkg in ("faster_whisper", "ctranslate2", "tokenizers", "sounddevice", "pystray", "mss"):
     try:
         ret = collect_all(pkg)
         datas += ret[0]
@@ -37,18 +77,19 @@ for pkg in ('faster_whisper', 'ctranslate2', 'tokenizers', 'sounddevice', 'pystr
     except Exception:
         pass
 
-icon_path = os.path.join(root, 'robot', 'appearance', 'assets', 'raina_icon.ico')
+icon_path = os.path.join(root, "robot", "appearance", "assets", "raina_icon.ico")
 icon_arg = [icon_path] if os.path.isfile(icon_path) else None
+rthook_tcltk = os.path.join(root, "packaging", "pyi_rth_tcltk.py")
 
 a = Analysis(
-    [os.path.join(root, 'apps', 'desktop_companion', 'main.py')],
+    [os.path.join(root, "apps", "desktop_companion", "main.py")],
     pathex=[root],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=[rthook_tcltk],
     excludes=[],
     noarchive=False,
     optimize=0,
@@ -60,7 +101,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='RAINA',
+    name="RAINA",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -71,7 +112,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    version=os.path.join(root, 'packaging', 'raina_version_info.txt'),
+    version=os.path.join(root, "packaging", "raina_version_info.txt"),
     icon=icon_arg,
 )
 coll = COLLECT(
@@ -80,6 +121,6 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=True,
-    upx_exclude=[],
-    name='RAINA',
+    upx_exclude=["tcl86t.dll", "tk86t.dll", "_tkinter.pyd", "python313.dll", "python3.dll"],
+    name="RAINA",
 )

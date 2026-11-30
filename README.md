@@ -48,11 +48,43 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [INSTALLATIO
 
 ## Build & Acceptance Verification
 ```powershell
+# 1. Run full Rust + Python acceptance & Tcl/Tk runtime resolver tests
 cargo test --workspace
 python -m unittest discover -s tests -v
-powershell -File scripts\build-raina-standalone.ps1
-powershell -File scripts\build-apk.ps1
+
+# 2. Build standalone Windows application (bundles Python 3.13 + Tcl/Tk 8.6.15 + llama.cpp + STT)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-raina-standalone.ps1
+
+# 3. Compile Inno Setup Windows installer & sign release artifacts
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\raina_installer.iss
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\certs\sign-artifacts.ps1 -ArtifactDirectory dist\windows
+
+# 4. Build standalone Android APK
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-apk.ps1
 ```
+
+## Windows Installation Instructions
+1. **Recommended Installer (`RAINA-Setup-1.0.0.exe` / `RYNA-Setup-1.0.0.exe`):**
+   - Run `dist\windows\RAINA-Setup-1.0.0.exe` (no administrator privileges or separate Python/Tcl installation required).
+   - Installs self-contained binaries, Tcl/Tk 8.6.15 libraries, avatars, and local AI runtimes into `%LOCALAPPDATA%\Programs\RAINA` (or `%LOCALAPPDATA%\RYNA` for legacy RYNA installs) while preserving existing SQLite databases (`database\raina.db` / `data\ryna.db`) and user memories.
+2. **Portable Standalone Folder:**
+   - Launch `dist\RAINA\RAINA.exe` directly from File Explorer, a Desktop/Start Menu shortcut, or PowerShell from any working directory.
+
+## Standalone Tcl/Tk 8.6.15 Runtime Packaging & Startup Repair
+### Confirmed Root Cause of `Can't find a usable init.tcl`
+- In legacy `%LOCALAPPDATA%\RYNA` builds (launched at boot by `Startup\RYNA.vbs`), `_internal\` contained `tcl86t.dll`, `tk86t.dll`, and `_tkinter.pyd` without `_tcl_data\init.tcl` or `lib\tcl8.6\init.tcl` (and `build_installer.ps1` regenerated `.spec` via CLI flags without a custom Tcl/Tk runtime hook or Python 3.13 Tcl verification).
+- When `TCL_LIBRARY` was unset or unverified, `tcl86t.dll` fell back to its compiled-in C relative paths (`<app_dir>/lib/tcl8.6`, `<parent>/lib/tcl8.6`, `<parent>/tcl8.6.15/library`) and aborted before Tkinter could initialize the desktop robot window.
+
+### Permanent Packaging & Runtime Changes
+- **Files Modified / Added:**
+  - `packaging/pyi_rth_tcltk.py` — Early PyInstaller bootloader runtime hook that locates and verifies physical `init.tcl` and `tk.tcl` files across `sys._MEIPASS`, `<exe_dir>/_internal`, and `<exe_dir>/lib/tcl8.6`, overrides stale/broken `TCL_LIBRARY`/`TK_LIBRARY` environment variables, sets `TCLLIBPATH`, and registers bundled DLL directories via `os.add_dll_directory`.
+  - `apps/desktop_companion/runtime_paths.py` & `apps/desktop_companion/main.py` (and `app/desktop/tcltk_runtime.py` & `ai/orchestration/main.py` in RYNA) — Pre-Tkinter `ensure_tcltk_runtime()` resolver executed before any `tkinter` or `PIL.ImageTk` import, independent of current working directory or system Python.
+  - `RAINA.spec` & `scripts/build-raina-standalone.ps1` (and `RYNA.spec` & `scripts/build_installer.ps1`) — Eliminated hardcoded user paths (`SPECPATH` + `sys.base_prefix`), enforced build-time verification of `init.tcl`/`tk.tcl`, excluded `tcl86t.dll`/`tk86t.dll`/`_tkinter.pyd` from UPX, and bundled Tcl/Tk 8.6.15 into **both** `_internal/_tcl_data` + `_tk_data` and canonical `lib/tcl8.6` + `lib/tk8.6`.
+
+### Troubleshooting
+- **Startup Logs:** Check `%LOCALAPPDATA%\Programs\RAINA\database\last_launch.log` (or `%LOCALAPPDATA%\RYNA\logs\ryna.log`), which records the resolved `root`, `TCL_LIBRARY`, and `TK_LIBRARY` on every launch.
+- **Stale System `TCL_LIBRARY` / `TK_LIBRARY` Variables:** No manual environment variable cleanup is needed—the packaged runtime automatically ignores broken external `TCL_LIBRARY`/`TK_LIBRARY` values and binds to its verified bundled Tcl/Tk 8.6.15 scripts.
+- **Re-verifying Bundled Tcl/Tk Assets:** Confirm `_internal\_tcl_data\init.tcl`, `_internal\_tk_data\tk.tcl`, `lib\tcl8.6\init.tcl`, and `lib\tk8.6\tk.tcl` exist beside the executable; re-run `scripts\build-raina-standalone.ps1` if an antivirus or manual cleanup ever removes files from `_internal`.
 
 ## Credits
 Author: **Arinde Maurice**. Powered locally by `llama.cpp`, `faster-whisper`, Windows SAPI / Piper TTS, and Rust.

@@ -275,6 +275,55 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
         self.assertIn("requiredInterfaceType: .wifi", ios_wifi)
         self.assertIn("RAINA_DISCOVER_V1", ios_wifi)
 
+    def test_10_tcltk_runtime_path_resolver_and_spec_configuration(self) -> None:
+        import os
+        from unittest import mock
+        from apps.desktop_companion import runtime_paths
+
+        orig_tcl = os.environ.get("TCL_LIBRARY")
+        orig_tk = os.environ.get("TK_LIBRARY")
+        try:
+            # 1. Even if TCL_LIBRARY / TK_LIBRARY are cleared or point to a broken folder, resolver restores valid init.tcl + tk.tcl
+            os.environ["TCL_LIBRARY"] = r"C:\nonexistent_broken_tcl_dir"
+            os.environ["TK_LIBRARY"] = r"C:\nonexistent_broken_tk_dir"
+            resolved = runtime_paths.ensure_tcltk_runtime()
+            self.assertTrue((Path(resolved["TCL_LIBRARY"]) / "init.tcl").is_file())
+            self.assertTrue((Path(resolved["TK_LIBRARY"]) / "tk.tcl").is_file())
+
+            # 2. Simulate frozen PyInstaller execution where _internal/_tcl_data is missing and only lib/tcl8.6 exists
+            with tempfile.TemporaryDirectory() as tmp:
+                fake_app = Path(tmp) / "AppInstall"
+                (fake_app / "lib" / "tcl8.6").mkdir(parents=True)
+                (fake_app / "lib" / "tk8.6").mkdir(parents=True)
+                (fake_app / "lib" / "tcl8.6" / "init.tcl").write_text("# tcl init\n", encoding="utf-8")
+                (fake_app / "lib" / "tk8.6" / "tk.tcl").write_text("# tk init\n", encoding="utf-8")
+
+                with (
+                    mock.patch.object(runtime_paths, "IS_FROZEN", True),
+                    mock.patch.object(sys, "_MEIPASS", str(fake_app / "_internal"), create=True),
+                    mock.patch.object(sys, "executable", str(fake_app / "RAINA.exe")),
+                ):
+                    frozen_res = runtime_paths.ensure_tcltk_runtime()
+                    self.assertEqual(Path(frozen_res["TCL_LIBRARY"]), fake_app / "lib" / "tcl8.6")
+                    self.assertEqual(Path(frozen_res["TK_LIBRARY"]), fake_app / "lib" / "tk8.6")
+
+            # 3. Verify RAINA.spec has zero hardcoded usernames and registers pyi_rth_tcltk.py
+            spec_txt = (PROJECT_ROOT / "RAINA.spec").read_text(encoding="utf-8")
+            self.assertIn("pyi_rth_tcltk.py", spec_txt)
+            self.assertIn("lib/tcl8.6", spec_txt)
+            self.assertIn("_tcl_data", spec_txt)
+            self.assertNotIn("C:/Users/", spec_txt)
+            self.assertNotIn("C:\\Users\\", spec_txt)
+        finally:
+            if orig_tcl is None:
+                os.environ.pop("TCL_LIBRARY", None)
+            else:
+                os.environ["TCL_LIBRARY"] = orig_tcl
+            if orig_tk is None:
+                os.environ.pop("TK_LIBRARY", None)
+            else:
+                os.environ["TK_LIBRARY"] = orig_tk
+
 
 if __name__ == "__main__":
     unittest.main()
