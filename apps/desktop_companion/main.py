@@ -63,14 +63,20 @@ def main() -> None:
         except Exception:
             pass
         try:
-            import ctypes
+            if sys.platform == "win32":
+                import ctypes
 
-            ctypes.windll.user32.MessageBoxW(
-                0,
-                f"RAINA encountered a startup issue:\n\n{tb[-600:]}",
-                "RAINA Desktop Robot — Startup Diagnostic",
-                0x10,
-            )
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    f"RAINA encountered a startup issue:\n\n{tb[-600:]}",
+                    "RAINA Desktop Robot — Startup Diagnostic",
+                    0x10,
+                )
+            elif sys.platform == "darwin":
+                import subprocess
+
+                msg = tb[-400:].replace('"', "'")
+                subprocess.run(["osascript", "-e", f'display alert "RAINA Startup Diagnostic" message "{msg}"'], check=False)
         except Exception:
             pass
         raise

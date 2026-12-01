@@ -24,10 +24,15 @@
 
 ![Formats](docs/images/raina_all_formats_showcase.png)
 
-## Quick Start (Windows)
-1. **Installer:** Run `dist/windows/RAINA-Setup-1.0.0.exe` (installs standalone `RAINA.exe` + local Llama runtime to `%LOCALAPPDATA%\Programs\RAINA` with Desktop & Start Menu shortcuts).
-2. **Standalone Binary:** Launch `dist/RAINA/RAINA.exe` directly.
-3. **From Source:** Run `setup.bat` → `cargo build --release` → `RAINA.bat`.
+## Quick Start (Windows, macOS, Linux, Android & iOS)
+- **Windows 10 / 11:** Run `dist/windows/RAINA-Setup-1.0.0.exe` (or portable `dist/RAINA/RAINA.exe`).
+- **macOS (Apple Silicon & Intel):** Open `dist/macos/RAINA-1.0.0-macOS.dmg` (or `dist/macos/RAINA-1.0.0-macOS-Universal.zip` / `dist/macos/RAINA.app`), drag `RAINA.app` to `/Applications`, or double-click `Install-RAINA-macOS.command`. Native Mach-O `.dmg` builds are also published automatically on **GitHub Releases (`v1.0.0`)**.
+- **Linux (Ubuntu / Debian / Fedora / Arch):**
+  - **Debian / Ubuntu (`.deb`):** `sudo apt install ./dist/linux/RAINA_1.0.0_amd64.deb`
+  - **Self-Extracting Installer (`.run`):** `chmod +x dist/linux/RAINA-1.0.0-Linux-x86_64.run && ./dist/linux/RAINA-1.0.0-Linux-x86_64.run`
+  - **Portable AppImage / Tarball:** `RAINA-1.0.0-Linux-x86_64.AppImage` (published on GitHub Releases) or `dist/linux/RAINA-1.0.0-Linux-Portable.tar.gz`.
+- **Android (Standalone + Shared-Wi-Fi Sync):** Install `dist/android/RAINA-Mobile-1.0.0.apk`.
+- **iOS (Standalone + Shared-Wi-Fi Sync):** Install `RAINA-iOS-1.0.0-Unsigned.ipa` from GitHub Actions (`apps/ios_companion/`) or open `dist/ios/RAINA-iOS-Standalone.html` in Safari → **Add to Home Screen**.
 
 ## Architecture
 ![Architecture](docs/images/raina_architecture_visual.jpg)

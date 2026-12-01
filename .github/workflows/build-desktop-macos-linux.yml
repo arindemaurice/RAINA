@@ -1,0 +1,113 @@
+name: Build & Release RAINA Desktop (macOS .dmg & Linux .deb / .AppImage)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/desktop_companion/**"
+      - "robot/appearance/**"
+      - "packaging/**"
+      - "scripts/build-macos.sh"
+      - "scripts/build-linux.sh"
+      - "RAINA.spec"
+      - ".github/workflows/build-desktop-macos-linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build Native macOS App & DMG (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout RAINA
+        uses: actions/checkout@v4
+
+      - name: Install Python 3.12 + Tkinter + PortAudio
+        run: |
+          brew install python-tk@3.12 portaudio
+          echo "PYTHON_BIN=$(brew --prefix python@3.12)/bin/python3.12" >> "$GITHUB_ENV"
+
+      - name: Build Native Rust Workspace + Standalone RAINA.app & DMG
+        run: |
+          chmod +x scripts/build-macos.sh
+          ./scripts/build-macos.sh
+
+      - name: Upload macOS Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAINA-macOS-Desktop
+          path: |
+            dist/macos/RAINA-1.0.0-macOS.dmg
+            dist/macos/RAINA-1.0.0-macOS-App.zip
+            dist/macos/SHA256SUMS.txt
+          retention-days: 90
+
+  build-linux:
+    name: Build Native Linux .deb & .AppImage (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout RAINA
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux Audio, X11 & Packaging Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev portaudio19-dev python3-tk libxcb-xinerama0 libfuse2 file desktop-file-utils espeak-ng
+
+      - name: Build Native Rust Workspace + Standalone Linux (.deb, .AppImage, .tar.gz)
+        run: |
+          export PYTHON_BIN="$(which python)"
+          chmod +x scripts/build-linux.sh
+          ./scripts/build-linux.sh
+
+      - name: Upload Linux Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAINA-Linux-Desktop
+          path: |
+            dist/linux/RAINA_1.0.0_amd64.deb
+            dist/linux/RAINA-1.0.0-Linux-x86_64.AppImage
+            dist/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
+            dist/linux/SHA256SUMS.txt
+          retention-days: 90
+
+  publish-github-release:
+    name: Publish macOS & Linux Installers to GitHub Releases (v1.0.0)
+    needs: [build-macos, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: RAINA-macOS-Desktop
+          path: release_assets/macos
+
+      - name: Download Linux Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: RAINA-Linux-Desktop
+          path: release_assets/linux
+
+      - name: Publish / Update v1.0.0 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "RAINA v1.0.0 — Cross-Platform Offline AI Desktop & Mobile Suite"
+          body: |
+            ## RAINA v1.0.0 — Native Cross-Platform Downloads
+            - **macOS (Apple Silicon / macOS 13+):** `RAINA-1.0.0-macOS.dmg` (open & drag `RAINA.app` to `/Applications`) or `RAINA-1.0.0-macOS-App.zip`
+            - **Linux (Ubuntu / Debian / Mint):** `RAINA_1.0.0_amd64.deb` (`sudo apt install ./RAINA_1.0.0_amd64.deb`)
+            - **Linux (Universal Portable AppImage):** `RAINA-1.0.0-Linux-x86_64.AppImage` (`chmod +x` and run directly)
+          files: |
+            release_assets/macos/RAINA-1.0.0-macOS.dmg
+            release_assets/macos/RAINA-1.0.0-macOS-App.zip
+            release_assets/linux/RAINA_1.0.0_amd64.deb
+            release_assets/linux/RAINA-1.0.0-Linux-x86_64.AppImage
+            release_assets/linux/RAINA-1.0.0-Linux-x86_64.tar.gz

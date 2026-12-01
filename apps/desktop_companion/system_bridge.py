@@ -19,8 +19,10 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -196,23 +198,41 @@ class RainaSystemBridge:
         return info["path"] if info else None
 
     def llama_server_bin(self) -> Path | None:
+        names = ("llama-server.exe", "llama-server") if sys.platform == "win32" else ("llama-server",)
         for base in self._search_roots():
-            cand = base / "ai" / "llama_cpp" / "bin" / "llama-server.exe"
-            if cand.is_file():
-                return cand
+            for n in names:
+                for cand in (base / "ai" / "llama_cpp" / "bin" / n, base / "bin" / n):
+                    if cand.is_file():
+                        return cand
+        for sys_cand in (shutil.which("llama-server"), "/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"):
+            if sys_cand and os.path.isfile(sys_cand):
+                return Path(sys_cand)
         return None
 
     def llama_completion_bin(self) -> Path | None:
+        names = (
+            ("llama-completion.exe", "llama-cli.exe")
+            if sys.platform == "win32"
+            else ("llama-completion", "llama-cli")
+        )
         for base in self._search_roots():
-            for name in ("llama-completion.exe", "llama-cli.exe"):
-                cand = base / "ai" / "llama_cpp" / "bin" / name
-                if cand.is_file():
-                    return cand
+            for name in names:
+                for cand in (base / "ai" / "llama_cpp" / "bin" / name, base / "bin" / name):
+                    if cand.is_file():
+                        return cand
+        for cmd in ("llama-completion", "llama-cli"):
+            w = shutil.which(cmd)
+            if w and os.path.isfile(w):
+                return Path(w)
+            for hb in (f"/opt/homebrew/bin/{cmd}", f"/usr/local/bin/{cmd}"):
+                if os.path.isfile(hb):
+                    return Path(hb)
         return None
 
     def _find_rust_bin(self, exe_name: str) -> Path | None:
+        bin_name = exe_name[:-4] if (sys.platform != "win32" and exe_name.endswith(".exe")) else exe_name
         for base in self._search_roots():
-            for sub in (base / "target" / "release" / exe_name, base / "bin" / exe_name, base / exe_name):
+            for sub in (base / "target" / "release" / bin_name, base / "bin" / bin_name, base / bin_name):
                 if sub.is_file():
                     return sub
         return None

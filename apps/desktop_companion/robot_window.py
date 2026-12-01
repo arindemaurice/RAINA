@@ -193,18 +193,44 @@ class RainaDesktopRobot:
         self._tick_job: str | None = None
         self._active_sprite_ref: ImageTk.PhotoImage | None = None
 
-        # --- 1. Root Transparent Robot Window ---
+        # --- 1. Root Transparent Robot Window (Windows, macOS Cocoa & Linux X11/Wayland) ---
+        import sys as _sys
+
         self.root = tk.Tk()
         self.root.title("RAINA")
         self.root.overrideredirect(True)
-        self.root.configure(bg=TRANSPARENT_KEY)
-        self.root.attributes("-topmost", self.always_on_top)
-        if self.alpha < 0.95:
-            self.root.attributes("-alpha", self.alpha)
+        canvas_bg = TRANSPARENT_KEY
+        if _sys.platform == "win32":
+            self.root.configure(bg=TRANSPARENT_KEY)
+            try:
+                self.root.wm_attributes("-transparentcolor", TRANSPARENT_KEY)
+            except Exception:
+                pass
+        elif _sys.platform == "darwin":
+            try:
+                self.root.wm_attributes("-transparent", True)
+                self.root.configure(bg="systemTransparent")
+                canvas_bg = "systemTransparent"
+            except Exception:
+                canvas_bg = "#060d19"
+                self.root.configure(bg=canvas_bg)
+        else:
+            canvas_bg = "#060d19"
+            self.root.configure(bg=canvas_bg)
+            try:
+                self.root.attributes("-alpha", min(self.alpha, 0.96))
+            except Exception:
+                pass
+
         try:
-            self.root.wm_attributes("-transparentcolor", TRANSPARENT_KEY)
+            self.root.attributes("-topmost", self.always_on_top)
         except Exception:
             pass
+        if self.alpha < 0.95:
+            try:
+                self.root.attributes("-alpha", self.alpha)
+            except Exception:
+                pass
 
         self.sw = self.root.winfo_screenwidth()
         self.sh = self.root.winfo_screenheight()
@@ -221,7 +247,7 @@ class RainaDesktopRobot:
 
         self.canvas = tk.Canvas(
             self.root, width=self.win_w, height=self.win_h,
-            bg=TRANSPARENT_KEY, highlightthickness=0, cursor="hand2"
+            bg=canvas_bg, highlightthickness=0, cursor="hand2"
         )
         self.canvas.pack(fill="both", expand=True)
 
@@ -235,6 +261,9 @@ class RainaDesktopRobot:
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release_left)
         self.canvas.bind("<Button-3>", self._on_right_click)
+        if _sys.platform == "darwin":
+            self.canvas.bind("<Button-2>", self._on_right_click)
+            self.canvas.bind("<Control-Button-1>", self._on_right_click)
         self.root.bind("<Escape>", lambda _e: self.interrupt_now())
 
         # --- 2. Floating Conversation & Status Bubble Directly Above RAINA ---

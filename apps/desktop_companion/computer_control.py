@@ -315,6 +315,18 @@ class RainaComputerController:
                         pass
             except Exception:
                 pass
+        elif sys.platform == "darwin":
+            la = self.home_dir / "Library" / "LaunchAgents"
+            if la.is_dir():
+                for p in la.glob("*.plist"):
+                    items.append(p.stem)
+            return items
+        else:
+            auto = self.home_dir / ".config" / "autostart"
+            if auto.is_dir():
+                for d in auto.glob("*.desktop"):
+                    items.append(d.stem)
+            return items
         startup_dir = Path(os.environ.get("APPDATA") or (self.home_dir / "AppData" / "Roaming")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
         try:
             if startup_dir.is_dir():
@@ -369,6 +381,25 @@ class RainaComputerController:
         return f"To install '{query}', open Terminal and run `winget search \"{query}\"` followed by `winget install <ID>`."
 
     def battery_status(self) -> dict[str, Any]:
+        if sys.platform == "darwin":
+            try:
+                res = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=3.0)
+                m = re.search(r"(\d+)%;\s*([^;]+)", res.stdout or "")
+                if m:
+                    pct, state = int(m.group(1)), m.group(2).strip()
+                    return {"has_battery": True, "percent": pct, "state": state, "minutes_remaining": None, "detail": f"Battery is at {pct} percent ({state})."}
+            except Exception:
+                pass
+            return {"has_battery": False, "detail": "Mac Desktop Power"}
+        if sys.platform.startswith("linux"):
+            try:
+                for bat in Path("/sys/class/power_supply").glob("BAT*"):
+                    cap = int((bat / "capacity").read_text().strip())
+                    st = (bat / "status").read_text().strip().lower()
+                    return {"has_battery": True, "percent": cap, "state": st, "minutes_remaining": None, "detail": f"Battery is at {cap} percent ({st})."}
+            except Exception:
+                pass
+            return {"has_battery": False, "detail": "Linux AC / Desktop Power"}
         if sys.platform != "win32":
             return {"has_battery": False, "detail": "Desktop Power"}
         st = _SYSTEM_POWER_STATUS()
@@ -404,14 +435,48 @@ class RainaComputerController:
                 uptime_min = int(ctypes.windll.kernel32.GetTickCount64() // 60000)
             except Exception:
                 pass
+        elif sys.platform == "darwin":
+            try:
+                tot = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=2.0).strip())
+                ram_total_gb = round(tot / (1024**3), 1)
+                vm = subprocess.check_output(["vm_stat"], text=True, timeout=2.0)
+                free_pages = sum(
+                    int(m.group(1))
+                    for k in ("Pages free", "Pages speculative", "Pages inactive")
+                    for m in [re.search(rf"{k}:\s+(\d+)", vm)]
+                    if m
+                )
+                ram_avail_gb = round((free_pages * 4096) / (1024**3), 1)
+                ram_used_gb = max(0.0, round(ram_total_gb - ram_avail_gb, 1))
+                ram_pct = int(round((ram_used_gb / ram_total_gb) * 100)) if ram_total_gb else 0
+            except Exception:
+                pass
+        elif sys.platform.startswith("linux"):
+            try:
+                mi = Path("/proc/meminfo").read_text(encoding="utf-8")
+                mt = re.search(r"MemTotal:\s+(\d+)", mi)
+                ma = re.search(r"MemAvailable:\s+(\d+)", mi)
+                if mt and ma:
+                    tot_kb, av_kb = int(mt.group(1)), int(ma.group(1))
+                    ram_total_gb = round(tot_kb / (1024**2), 1)
+                    ram_avail_gb = round(av_kb / (1024**2), 1)
+                    ram_used_gb = round((tot_kb - av_kb) / (1024**2), 1)
+                    ram_pct = int(round(((tot_kb - av_kb) / tot_kb) * 100)) if tot_kb else 0
+                uptime_min = int(float(Path("/proc/uptime").read_text().split()[0]) // 60)
+            except Exception:
+                pass
 
         now = time.monotonic()
         if include_cpu and (now - self._cpu_cache_ts > 8.0):
             self._cpu_cache_ts = now
             try:
-                out = self._run_ps("(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average", timeout=3.5)
-                if out:
-                    self._cpu_cache_val = round(float(out.strip()), 1)
+                if sys.platform == "win32":
+                    out = self._run_ps("(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average", timeout=3.5)
+                    if out:
+                        self._cpu_cache_val = round(float(out.strip()), 1)
+                elif hasattr(os, "getloadavg"):
+                    ld = os.getloadavg()[0]
+                    self._cpu_cache_val = min(100.0, round((ld / max(1, os.cpu_count() or 1)) * 100.0, 1))
             except Exception:
                 pass
 
@@ -579,11 +644,46 @@ class RainaComputerController:
                     return {"launched": True, "app": spec.get("name", key), "method": "uri"}
                 except Exception:
                     pass
+        if sys.platform == "darwin":
+            mac_map = {
+                "explorer": "Finder",
+                "notepad": "Notes",
+                "calculator": "Calculator",
+                "terminal": "Terminal",
+                "task manager": "Activity Monitor",
+                "vscode": "Visual Studio Code",
+                "chrome": "Google Chrome",
+                "spotify": "Spotify",
+            }
+            app_label = mac_map.get(key or "", spec["name"] if spec and spec.get("name") else raw)
+            subprocess.Popen(["open", "-a", app_label])
+            return {"launched": True, "app": app_label, "method": "macos_open"}
+        if sys.platform.startswith("linux"):
+            linux_bins = {
+                "vscode": ["code"],
+                "chrome": ["google-chrome", "chromium-browser", "chromium", "firefox"],
+                "calculator": ["gnome-calculator", "kcalc", "galculator"],
+                "terminal": ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"],
+                "explorer": ["xdg-open", str(self.home_dir)],
+                "notepad": ["gedit", "kate", "mousepad", "xed"],
+                "task manager": ["gnome-system-monitor", "ksysguard"],
+            }
+            cands = linux_bins.get(key or "", [raw.lower()])
+            if cands[0] == "xdg-open":
+                subprocess.Popen(cands)
+                return {"launched": True, "app": "Files", "method": "xdg-open"}
+            for b in cands:
+                w = shutil.which(b)
+                if w:
+                    subprocess.Popen([w])
+                    return {"launched": True, "app": b, "method": "linux_bin"}
+
         q = (spec["name"] if spec and spec.get("name") else raw).lower()
-        for a in self.list_installed_apps():
-            if q in a["name"].lower():
-                subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{a['app_id']}"])
-                return {"launched": True, "app": a["name"], "method": "start_apps"}
+        if sys.platform == "win32":
+            for a in self.list_installed_apps():
+                if q in a["name"].lower():
+                    subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{a['app_id']}"])
+                    return {"launched": True, "app": a["name"], "method": "start_apps"}
         if spec and "web" in spec:
             webbrowser.open(spec["web"])
             return {"launched": True, "app": spec.get("name", key), "method": "web"}
@@ -623,16 +723,22 @@ class RainaComputerController:
 
     def open_folder(self, folder_name: str) -> dict[str, Any]:
         key = folder_name.strip().lower()
-        if key in ("thispc", "this pc", "my pc", "my computer", "computer"):
-            subprocess.Popen(["explorer.exe", "shell:MyComputerFolder"])
-            return {"opened": True, "folder": "This PC"}
-        if key in ("recyclebin", "recycle bin", "trash", "bin"):
-            subprocess.Popen(["explorer.exe", "shell:RecycleBinFolder"])
-            return {"opened": True, "folder": "Recycle Bin"}
+        if sys.platform == "win32":
+            if key in ("thispc", "this pc", "my pc", "my computer", "computer"):
+                subprocess.Popen(["explorer.exe", "shell:MyComputerFolder"])
+                return {"opened": True, "folder": "This PC"}
+            if key in ("recyclebin", "recycle bin", "trash", "bin"):
+                subprocess.Popen(["explorer.exe", "shell:RecycleBinFolder"])
+                return {"opened": True, "folder": "Recycle Bin"}
         roots = self.user_roots()
         target = roots.get(key, self.project_root)
         target.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["explorer.exe", str(target)])
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer.exe", str(target)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target)])
         return {"opened": True, "folder": target.name, "path": str(target)}
 
     def list_user_folder(self, folder: str) -> dict[str, Any]:
@@ -706,8 +812,21 @@ class RainaComputerController:
 
     # --- Audio, Brightness, Shortcuts, Settings, Media, Clipboard ---
     def volume_control(self, action: str, steps: int = 5) -> None:
-        vk = {"up": 0xAF, "down": 0xAE, "mute": 0xAD}.get(action.lower(), 0xAF)
-        for _ in range(1 if action.lower() == "mute" else max(1, min(25, int(steps)))):
+        act = action.lower()
+        if sys.platform == "darwin":
+            delta = "+10" if act == "up" else "-10"
+            script = "set volume with output muted" if act == "mute" else f"set volume output volume ((output volume of (get volume settings)) {delta})"
+            subprocess.run(["osascript", "-e", script], capture_output=True)
+            return
+        if sys.platform.startswith("linux") and shutil.which("pactl"):
+            if act == "mute":
+                subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], capture_output=True)
+            else:
+                sign = "+" if act == "up" else "-"
+                subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{max(2, steps * 2)}%"], capture_output=True)
+            return
+        vk = {"up": 0xAF, "down": 0xAE, "mute": 0xAD}.get(act, 0xAF)
+        for _ in range(1 if act == "mute" else max(1, min(25, int(steps)))):
             win_tap_vk(vk)
 
     def set_volume(self, level: int) -> None:
@@ -843,12 +962,18 @@ class RainaComputerController:
         if not bool(self.db.get_setting("computer.allow_terminal_commands", True)):
             return {
                 "success": False,
-                "output": f"Terminal execution is disabled in RAINA Settings. You can run `{command}` manually in PowerShell, or enable 'Allow Terminal Commands' in Right-Click Settings.",
+                "output": f"Terminal execution is disabled in RAINA Settings. You can run `{command}` manually in Terminal, or enable 'Allow Terminal Commands' in Right-Click Settings.",
                 "stdout": "",
                 "stderr": "Permission disabled",
             }
+        if sys.platform == "win32":
+            cmd_args = ["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]
+        elif sys.platform == "darwin":
+            cmd_args = ["/bin/zsh", "-lc", command]
+        else:
+            cmd_args = ["/bin/bash", "-lc", command]
         proc = subprocess.run(
-            ["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
+            cmd_args,
             capture_output=True, text=True, timeout=timeout,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -857,6 +982,15 @@ class RainaComputerController:
         return {"success": proc.returncode == 0, "output": out or err, "stdout": out, "stderr": err}
 
     def list_processes(self, limit: int = 10) -> list[str]:
+        if sys.platform != "win32":
+            res = subprocess.run(["ps", "-eo", "comm=,rss="], capture_output=True, text=True, timeout=4.0)
+            rows: list[tuple[int, str]] = []
+            for ln in (res.stdout or "").splitlines():
+                parts = ln.strip().rsplit(None, 1)
+                if len(parts) == 2 and parts[1].isdigit():
+                    rows.append((int(parts[1]), Path(parts[0]).name))
+            rows.sort(reverse=True)
+            return [f"{name} ({kb // 1024}MB)" for kb, name in rows[:limit]]
         raw = self._run_ps(
             f"Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First {limit} | ForEach-Object {{ \"$($_.ProcessName) ($([math]::Round($_.WorkingSet64/1MB,0))MB)\" }}",
             timeout=6.0,

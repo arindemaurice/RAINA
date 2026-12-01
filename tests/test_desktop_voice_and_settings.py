@@ -312,6 +312,7 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
             self.assertIn("pyi_rth_tcltk.py", spec_txt)
             self.assertIn("lib/tcl8.6", spec_txt)
             self.assertIn("_tcl_data", spec_txt)
+            self.assertIn("RAINA.app", spec_txt)
             self.assertNotIn("C:/Users/", spec_txt)
             self.assertNotIn("C:\\Users\\", spec_txt)
         finally:
@@ -323,6 +324,31 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
                 os.environ.pop("TK_LIBRARY", None)
             else:
                 os.environ["TK_LIBRARY"] = orig_tk
+
+    def test_11_macos_and_linux_applications_and_ci_workflow(self) -> None:
+        dmg = PROJECT_ROOT / "dist" / "macos" / "RAINA-1.0.0-macOS.dmg"
+        app_plist = PROJECT_ROOT / "dist" / "macos" / "RAINA.app" / "Contents" / "Info.plist"
+        deb = PROJECT_ROOT / "dist" / "linux" / "RAINA_1.0.0_amd64.deb"
+        run_pkg = PROJECT_ROOT / "dist" / "linux" / "RAINA-1.0.0-Linux-x86_64.run"
+        wf = PROJECT_ROOT / ".github" / "workflows" / "build-desktop-macos-linux.yml"
+
+        self.assertTrue(dmg.is_file(), "Missing macOS .dmg installer")
+        # Sector 16 offset (32768) must carry standard ECMA-119 ISO-9660 'CD001' volume descriptor
+        with dmg.open("rb") as fp:
+            fp.seek(16 * 2048 + 1)
+            self.assertEqual(fp.read(5), b"CD001")
+
+        self.assertTrue(app_plist.is_file(), "Missing macOS RAINA.app Info.plist")
+        self.assertIn("com.arindemaurice.raina", app_plist.read_text(encoding="utf-8"))
+
+        self.assertTrue(deb.is_file(), "Missing Linux .deb installer")
+        with deb.open("rb") as fp:
+            self.assertEqual(fp.read(8), b"!<arch>\n")
+            hdr_rest = fp.read(120)
+            self.assertIn(b"debian-binary", hdr_rest)
+
+        self.assertTrue(run_pkg.is_file(), "Missing Linux .run installer")
+        self.assertTrue(wf.is_file(), "Missing GitHub Actions macOS/Linux desktop workflow")
 
 
 if __name__ == "__main__":

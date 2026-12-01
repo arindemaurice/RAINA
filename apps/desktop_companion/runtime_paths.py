@@ -16,7 +16,30 @@ import tempfile
 
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent)) if IS_FROZEN else Path(__file__).resolve().parents[2]
-RUNTIME_ROOT = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parents[2]
+
+
+def _resolve_runtime_root() -> Path:
+    env_home = os.environ.get("RAINA_HOME", "").strip()
+    if env_home:
+        p = Path(env_home).expanduser().resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    if not IS_FROZEN:
+        return Path(__file__).resolve().parents[2]
+    exe_dir = Path(sys.executable).resolve().parent
+    if sys.platform == "darwin":
+        mac_dir = Path.home() / "Library" / "Application Support" / "RAINA"
+        mac_dir.mkdir(parents=True, exist_ok=True)
+        return mac_dir
+    if sys.platform.startswith("linux"):
+        if os.environ.get("APPIMAGE") or not os.access(exe_dir, os.W_OK):
+            xdg = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "RAINA"
+            xdg.mkdir(parents=True, exist_ok=True)
+            return xdg
+    return exe_dir
+
+
+RUNTIME_ROOT = _resolve_runtime_root()
 
 ERROR_ALREADY_EXISTS = 183
 _DLL_DIR_HANDLES: list[object] = []
@@ -110,11 +133,12 @@ def ensure_tcltk_runtime() -> dict[str, str]:
 
 
 def resolve_asset_dir() -> Path:
-    for base in (RUNTIME_ROOT, BUNDLE_ROOT):
+    exe_dir = Path(sys.executable).resolve().parent
+    for base in (RUNTIME_ROOT, BUNDLE_ROOT, exe_dir, exe_dir.parent / "Resources", exe_dir.parent / "Resources" / "app"):
         cand = base / "robot" / "appearance" / "assets"
         if cand.is_dir():
             return cand
-    return RUNTIME_ROOT / "robot" / "appearance" / "assets"
+    return BUNDLE_ROOT / "robot" / "appearance" / "assets"
 
 
 class SingleInstanceGuard:
@@ -165,6 +189,10 @@ def find_pythonw() -> str:
 
 
 def startup_vbs_path() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "LaunchAgents" / "com.arindemaurice.raina.plist"
+    if sys.platform.startswith("linux"):
+        return Path.home() / ".config" / "autostart" / "raina.desktop"
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "RAINA.vbs"
 
@@ -179,6 +207,29 @@ def set_autostart(project_root: Path, enabled: bool) -> None:
         dest.unlink(missing_ok=True)
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "darwin":
+        target = os.environ.get("APPIMAGE") or (str(Path(sys.executable).resolve()) if IS_FROZEN else str((project_root / "apps" / "desktop_companion" / "main.py").resolve()))
+        prog_args = f"<string>{target}</string>" if IS_FROZEN else f"<string>{sys.executable}</string><string>{target}</string>"
+        plist = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0"><dict>\n'
+            '  <key>Label</key><string>com.arindemaurice.raina</string>\n'
+            f'  <key>ProgramArguments</key><array>{prog_args}</array>\n'
+            '  <key>RunAtLoad</key><true/>\n'
+            '</dict></plist>\n'
+        )
+        dest.write_text(plist, encoding="utf-8")
+        return
+    if sys.platform.startswith("linux"):
+        exec_cmd = os.environ.get("APPIMAGE") or (str(Path(sys.executable).resolve()) if IS_FROZEN else f'"{sys.executable}" "{(project_root / "apps" / "desktop_companion" / "main.py").resolve()}"')
+        desktop_entry = (
+            "[Desktop Entry]\nType=Application\nName=RAINA\n"
+            "Comment=RAINA Local Autonomous AI Robot\n"
+            f"Exec={exec_cmd}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        )
+        dest.write_text(desktop_entry, encoding="utf-8")
+        return
     raina_exe = project_root / "RAINA.exe"
     if IS_FROZEN or raina_exe.is_file():
         exe = str((Path(sys.executable) if IS_FROZEN else raina_exe).resolve()).replace('"', '""')

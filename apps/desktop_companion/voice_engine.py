@@ -523,6 +523,23 @@ class RainaVoiceManager:
                             voices.append(ln.strip())
             except Exception:
                 pass
+        elif sys.platform == "darwin":
+            try:
+                res = subprocess.run(["/usr/bin/say", "-v", "?"], capture_output=True, text=True, timeout=3.5)
+                if res.returncode == 0:
+                    for ln in res.stdout.splitlines():
+                        if "en_" in ln:
+                            vname = ln.split("en_", 1)[0].strip()
+                            if vname and vname not in voices:
+                                voices.append(vname)
+            except Exception:
+                pass
+            if not voices:
+                voices = ["Samantha", "Ava", "Alex", "Victoria"]
+        else:
+            for cand_v in ("espeak-ng (en-us)", "spd-say (default)"):
+                if cand_v not in voices:
+                    voices.append(cand_v)
 
         if not voices:
             voices = ["Microsoft Zira Desktop", "Microsoft David Desktop"]
@@ -532,7 +549,8 @@ class RainaVoiceManager:
         return list(voices)
 
     def piper_available(self) -> bool:
-        piper_bin = self.project_root / "voice" / "synthesis" / "bin" / "piper.exe"
+        exe_name = "piper.exe" if sys.platform == "win32" else "piper"
+        piper_bin = self.project_root / "voice" / "synthesis" / "bin" / exe_name
         return piper_bin.is_file() or bool(shutil.which("piper"))
 
     def _ensure_worker(self) -> bool:
@@ -664,6 +682,44 @@ class RainaVoiceManager:
             if not self.is_interrupted():
                 self._finish_one_utterance()
 
+    def _speak_posix_async(self, cleaned: str, voice: str, speed: float, pers: str) -> bool:
+        """Offline native TTS with instant barge-in on macOS (`say`) and Linux (`spd-say` / `espeak-ng`)."""
+        resolved = resolve_style_name(pers)
+        _, tone_spd, _ = RESPONSE_STYLES.get(resolved, (0, 1.0, ""))
+        eff_spd = max(0.5, min(2.2, float(speed) * tone_spd))
+        wpm = int(round(180 * eff_spd))
+
+        def _worker() -> None:
+            proc: subprocess.Popen[Any] | None = None
+            try:
+                if self.is_interrupted():
+                    return
+                if sys.platform == "darwin" and os.path.isfile("/usr/bin/say"):
+                    v_arg = voice if voice and "Microsoft" not in voice and "Piper" not in voice else "Samantha"
+                    proc = subprocess.Popen(["/usr/bin/say", "-v", v_arg, "-r", str(wpm), cleaned])
+                elif shutil.which("spd-say"):
+                    rate_pct = max(-90, min(90, int(round((eff_spd - 1.0) * 80))))
+                    proc = subprocess.Popen(["spd-say", "-w", "-r", str(rate_pct), cleaned])
+                elif shutil.which("espeak-ng") or shutil.which("espeak"):
+                    eb = shutil.which("espeak-ng") or shutil.which("espeak") or "espeak-ng"
+                    proc = subprocess.Popen([eb, "-s", str(wpm), cleaned])
+                if proc is not None:
+                    with self._lock:
+                        self._proc = proc
+                    while proc.poll() is None:
+                        if self.is_interrupted():
+                            proc.terminate()
+                            break
+                        time.sleep(0.025)
+            except Exception:
+                pass
+            finally:
+                if not self.is_interrupted():
+                    self._finish_one_utterance()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return True
+
     def enqueue_sentence(
         self,
         sentence: str,
@@ -677,8 +733,6 @@ class RainaVoiceManager:
         cleaned = clean_for_speech(sentence)
         if not cleaned or self.is_interrupted():
             return False
-        if not self._ensure_worker():
-            return False
 
         s = self.db.get_all_settings()
         voice = override_voice if override_voice is not None else str(s.get("voice.selected_voice", "Microsoft Zira Desktop"))
@@ -686,6 +740,19 @@ class RainaVoiceManager:
         speed = float(override_speed if override_speed is not None else s.get("voice.speech_speed", 1.0))
         vol = int(override_volume if override_volume is not None else s.get("voice.volume", 95))
         pers = str(override_personality if override_personality is not None else s.get("response.style", "Natural Conversation"))
+
+        if sys.platform != "win32":
+            with self._lock:
+                self._interrupted = False
+                self._state = "speaking"
+                self._pending += 1
+                if on_all_done is not None:
+                    self._on_all_spoken = on_all_done
+            return self._speak_posix_async(cleaned, voice, speed, pers)
+
+        if not self._ensure_worker():
+            return False
+
         spk_idx = parse_device_index(str(s.get("voice.speaker_device", "default")))
 
         clean_v = voice.replace("Piper: ", "").strip()
@@ -734,7 +801,14 @@ class RainaVoiceManager:
             was = self._pending > 0 or self._state == "speaking"
             self._pending = 0
             self._on_all_spoken = None
-        self._send("STOP")
+            posix_p = self._proc if sys.platform != "win32" else None
+        if sys.platform == "win32":
+            self._send("STOP")
+        elif posix_p is not None and posix_p.poll() is None:
+            try:
+                posix_p.terminate()
+            except Exception:
+                pass
         try:
             import sounddevice as sd
 
