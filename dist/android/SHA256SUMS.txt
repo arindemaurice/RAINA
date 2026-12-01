@@ -1,2 +1,2 @@
-3ad1fc4bdd9386eb2ff405661c9dcf73a412930d6638a9655ccd354bb355ce5e  RAINA-Mobile-1.0.0.apk
-3ad1fc4bdd9386eb2ff405661c9dcf73a412930d6638a9655ccd354bb355ce5e  RAINA-Mobile-0.5.0.apk
+bc37f5a6371e8de142dc61a87fc2cb617bdcf9ddfbce88e2fcd014c6e9e5dbbe  RAINA-Mobile-1.0.0.apk
+bc37f5a6371e8de142dc61a87fc2cb617bdcf9ddfbce88e2fcd014c6e9e5dbbe  RAINA-Mobile-0.5.0.apk

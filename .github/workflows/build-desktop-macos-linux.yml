@@ -1,15 +1,15 @@
-name: Build & Release RAINA Desktop (macOS .dmg & Linux .deb / .AppImage)
+name: Build & Release RAINA All-Platform Suite (Windows, macOS, Linux, Android & iOS)
 
 on:
   push:
     branches: [main]
     paths:
-      - "apps/desktop_companion/**"
+      - "apps/**"
       - "robot/appearance/**"
       - "packaging/**"
-      - "scripts/build-macos.sh"
-      - "scripts/build-linux.sh"
+      - "scripts/**"
       - "RAINA.spec"
+      - "dist/android/RAINA-Mobile-1.0.0.apk"
       - ".github/workflows/build-desktop-macos-linux.yml"
   workflow_dispatch:
 
@@ -17,31 +17,77 @@ permissions:
   contents: write
 
 jobs:
+  build-windows:
+    name: Build Native Windows 10/11 Setup.exe & Portable.zip (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout RAINA
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 (with Tcl/Tk)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Rust Workspace + Standalone RAINA.exe
+        shell: pwsh
+        run: |
+          cargo build --workspace --release
+          python -m pip install --upgrade pip pyinstaller Pillow sounddevice numpy mss pystray faster-whisper
+          python -m PyInstaller --noconfirm --clean RAINA.spec
+          New-Item -ItemType Directory -Force dist/RAINA/bin, dist/RAINA/robot/appearance/assets, dist/RAINA/robot/appearance/photo, dist/RAINA/database, dist/windows | Out-Null
+          Copy-Item robot/appearance/assets/* dist/RAINA/robot/appearance/assets/ -Force
+          Copy-Item robot/appearance/photo/* dist/RAINA/robot/appearance/photo/ -Force
+          foreach ($b in @("raina-agent.exe", "raina-ai.exe", "raina-hardware.exe")) {
+            if (Test-Path "target/release/$b") { Copy-Item "target/release/$b" "dist/RAINA/bin/$b" -Force }
+          }
+          Copy-Item Start-RAINA.vbs dist/RAINA/Start-RAINA.vbs -Force
+          Compress-Archive -Path dist/RAINA/* -DestinationPath dist/windows/RAINA-Portable-1.0.0-win-x64.zip -Force
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/raina_installer.iss
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAINA-Windows-Desktop
+          path: |
+            dist/windows/RAINA-Setup-1.0.0.exe
+            dist/windows/RAINA-Portable-1.0.0-win-x64.zip
+          retention-days: 90
+
   build-macos:
-    name: Build Native macOS App & DMG (macos-latest)
+    name: Build Native macOS App, DMG & iOS IPA (macos-latest)
     runs-on: macos-latest
     steps:
       - name: Checkout RAINA
         uses: actions/checkout@v4
 
-      - name: Install Python 3.12 + Tkinter + PortAudio
+      - name: Install Python 3.12 + Tkinter + PortAudio + XcodeGen
         run: |
-          brew install python-tk@3.12 portaudio
+          brew install python-tk@3.12 portaudio xcodegen
           echo "PYTHON_BIN=$(brew --prefix python@3.12)/bin/python3.12" >> "$GITHUB_ENV"
 
-      - name: Build Native Rust Workspace + Standalone RAINA.app & DMG
+      - name: Build Native macOS RAINA.app & DMG
         run: |
           chmod +x scripts/build-macos.sh
           ./scripts/build-macos.sh
 
-      - name: Upload macOS Release Artifacts
+      - name: Build Native iOS Unsigned IPA
+        working-directory: apps/ios_companion
+        run: |
+          xcodegen generate
+          xcodebuild clean build -project RAINA.xcodeproj -scheme RAINA -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/RAINA.app Payload/
+          zip -r9 RAINA-iOS-1.0.0-Unsigned.ipa Payload
+
+      - name: Upload macOS & iOS Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RAINA-macOS-Desktop
+          name: RAINA-Apple-Suite
           path: |
             dist/macos/RAINA-1.0.0-macOS.dmg
             dist/macos/RAINA-1.0.0-macOS-App.zip
-            dist/macos/SHA256SUMS.txt
+            apps/ios_companion/RAINA-iOS-1.0.0-Unsigned.ipa
           retention-days: 90
 
   build-linux:
@@ -61,7 +107,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev portaudio19-dev python3-tk libxcb-xinerama0 libfuse2 file desktop-file-utils espeak-ng
 
-      - name: Build Native Rust Workspace + Standalone Linux (.deb, .AppImage, .tar.gz)
+      - name: Build Native Linux (.deb, .AppImage, .tar.gz)
         run: |
           export PYTHON_BIN="$(which python)"
           chmod +x scripts/build-linux.sh
@@ -75,22 +121,27 @@ jobs:
             dist/linux/RAINA_1.0.0_amd64.deb
             dist/linux/RAINA-1.0.0-Linux-x86_64.AppImage
             dist/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
-            dist/linux/SHA256SUMS.txt
           retention-days: 90
 
   publish-github-release:
-    name: Publish Cross-Platform Installers to GitHub Releases (v1.0.0)
-    needs: [build-macos, build-linux]
+    name: Publish v1.0.0 All-Platform Installers to GitHub Releases
+    needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Mobile Release Assets
         uses: actions/checkout@v4
 
-      - name: Download macOS Artifacts
+      - name: Download Windows Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: RAINA-macOS-Desktop
-          path: release_assets/macos
+          name: RAINA-Windows-Desktop
+          path: release_assets/windows
+
+      - name: Download macOS & iOS Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: RAINA-Apple-Suite
+          path: release_assets/apple
 
       - name: Download Linux Artifacts
         uses: actions/download-artifact@v4
@@ -102,17 +153,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
-          name: "RAINA v1.0.0 — Cross-Platform Offline AI Desktop & Mobile Suite"
+          name: "RAINA v1.0.0 — Offline AI Companion & System Manager (Windows, macOS, Linux, Android, iOS)"
           body: |
-            ## RAINA v1.0.0 — Cross-Platform Downloads
-            - **macOS (Apple Silicon / macOS 13+):** `RAINA-1.0.0-macOS.dmg` (open & drag `RAINA.app` to `/Applications`) or `RAINA-1.0.0-macOS-App.zip`
-            - **Linux (Ubuntu / Debian / Mint):** `RAINA_1.0.0_amd64.deb` (`sudo apt install ./RAINA_1.0.0_amd64.deb`)
-            - **Linux (Universal Portable AppImage):** `RAINA-1.0.0-Linux-x86_64.AppImage` (`chmod +x` and run directly)
-            - **Android (Standalone Offline + Shared-Wi-Fi Sync):** `RAINA-Mobile-1.0.0.apk`
-            - **iOS (Instant Offline Home-Screen Bundle):** `RAINA-iOS-Standalone.html` (native `.ipa` also available in Actions)
+            ## RAINA v1.0.0 — Tagged Platform Downloads
+            - **[Windows 10/11]:** `RAINA-Setup-1.0.0.exe` (Installer) · `RAINA-Portable-1.0.0-win-x64.zip` (Portable)
+            - **[macOS 13+]:** `RAINA-1.0.0-macOS.dmg` (Drag `RAINA.app` to `/Applications`) · `RAINA-1.0.0-macOS-App.zip`
+            - **[Linux Ubuntu/Debian]:** `RAINA_1.0.0_amd64.deb` (`sudo apt install ./RAINA_1.0.0_amd64.deb`)
+            - **[Linux Universal]:** `RAINA-1.0.0-Linux-x86_64.AppImage` (`chmod +x` & run) · `RAINA-1.0.0-Linux-x86_64.tar.gz`
+            - **[Android 8.0+]:** `RAINA-Mobile-1.0.0.apk` (Standalone Phone Management System + `54dp` Floating Mini-Icon + On-Demand PC Link)
+            - **[iOS / iPadOS 16+]:** `RAINA-iOS-1.0.0-Unsigned.ipa` (AltStore / Sideloadly) · `RAINA-iOS-Standalone.html`
           files: |
-            release_assets/macos/RAINA-1.0.0-macOS.dmg
-            release_assets/macos/RAINA-1.0.0-macOS-App.zip
+            release_assets/windows/RAINA-Setup-1.0.0.exe
+            release_assets/windows/RAINA-Portable-1.0.0-win-x64.zip
+            release_assets/apple/RAINA-1.0.0-macOS.dmg
+            release_assets/apple/RAINA-1.0.0-macOS-App.zip
+            release_assets/apple/RAINA-iOS-1.0.0-Unsigned.ipa
             release_assets/linux/RAINA_1.0.0_amd64.deb
             release_assets/linux/RAINA-1.0.0-Linux-x86_64.AppImage
             release_assets/linux/RAINA-1.0.0-Linux-x86_64.tar.gz

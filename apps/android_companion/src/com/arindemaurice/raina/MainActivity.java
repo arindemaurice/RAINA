@@ -8,16 +8,21 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -46,14 +51,20 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * RAINA Standalone Android Assistant + Automatic Shared-Wi-Fi Desktop Companion.
+ * RAINA Standalone Android Phone Management System + Compact Mini-Robot Icon + On-Demand PC Link.
  * Author: Arinde Maurice
  *
- * - Runs 100% standalone offline on Android (teaching, coding, math, persistent local SQLite memories,
- *   timers, phone hardware diagnostics, launching phone apps, 8 response styles, offline speech).
- * - Tap Robot = Speak / Talk immediately (with barge-in & continuous conversation).
- * - Long-Press Robot (or tap Settings) = Open Settings Studio.
- * - ONLY connects to your PC automatically when phone & PC share the same Wi-Fi / hotspot!
+ * Architecture:
+ * 1. Android's Own System Manager: Live phone Battery/Temp, RAM/Memory cleaner, Storage & Folder explorer,
+ *    searchable Installed Apps Manager (Open / App Info / Uninstall), Phone Audio & System Panel controls,
+ *    local SQLite memories, timers, math, and 8-style offline voice intelligence.
+ * 2. Smaller Robot Icon on Phone:
+ *    - Compact 88dp interactive robot icon beside live phone telemetry (adjustable in Settings), AND
+ *    - "Float Mini" mode (`FloatingRobotService`) shrinking RAINA into a small 54dp draggable floating icon
+ *      over all your other phone apps!
+ * 3. Connect to PC at Your Own Time:
+ *    - Small `🖥` icon pill in the top header (`pcLinkIconBtn`) lets you connect to or disconnect from your PC
+ *      whenever YOU choose over shared Wi-Fi, without cluttering the phone manager!
  */
 public class MainActivity extends Activity {
     static final int BG = Color.parseColor("#060D19");
@@ -62,6 +73,7 @@ public class MainActivity extends Activity {
     static final int BORDER = Color.parseColor("#1E3A5F");
     static final int CYAN = Color.parseColor("#22D3EE");
     static final int GREEN = Color.parseColor("#34D399");
+    static final int AMBER = Color.parseColor("#FBBF24");
     static final int TEXT = Color.parseColor("#EEF5FF");
     static final int MUTED = Color.parseColor("#94A3B8");
 
@@ -98,23 +110,31 @@ public class MainActivity extends Activity {
 
     SharedPreferences prefs;
     RainaStandaloneBrain brain;
+    PhoneSystemManager phoneMgr;
     RobotView robot;
+    LinearLayout robotStageHolder;
     LinearLayout switcherRow;
-    HorizontalScrollView pcRemoteBar;
+    Button pcLinkIconBtn;
+    TextView batMetric, ramMetric, storageMetric;
     TextView replyView, statusView, activeBotLabel;
     EditText input;
     TextToSpeech tts;
     boolean ttsReady = false;
     final Handler ui = new Handler(Looper.getMainLooper());
-    volatile boolean polling = true;
-    volatile String sharedWifiPeerUrl = null;
-    volatile boolean syncedThisSession = false;
+    volatile boolean active = true;
+
+    // On-demand PC link ("at its time"): false until user taps the small PC icon!
+    volatile boolean pcSessionWanted = false;
+    volatile String connectedPcUrl = null;
+    volatile String connectedPcHost = "";
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        stopService(new Intent(this, FloatingRobotService.class));
         prefs = getSharedPreferences("raina_standalone_v4", MODE_PRIVATE);
         brain = new RainaStandaloneBrain(this);
+        phoneMgr = new PhoneSystemManager(this);
         tts = new TextToSpeech(this, st -> {
             if (st == TextToSpeech.SUCCESS) {
                 tts.setLanguage(Locale.getDefault());
@@ -134,7 +154,19 @@ public class MainActivity extends Activity {
         buildUi();
         loadAppearance();
         refreshSwitcherStrip();
-        startSharedWifiWatcher();
+        startPhoneTelemetryTicker();
+        if (getIntent() != null && getIntent().getBooleanExtra("auto_listen", false)) {
+            ui.postDelayed(this::listen, 350);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        stopService(new Intent(this, FloatingRobotService.class));
+        if (intent != null && intent.getBooleanExtra("auto_listen", false)) {
+            ui.postDelayed(this::listen, 250);
+        }
     }
 
     void setVisualState(String st) {
@@ -160,8 +192,9 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(dp(12), dp(26), dp(12), dp(10));
+        root.setPadding(dp(12), dp(24), dp(12), dp(10));
 
+        // --- 1. Top Header with Compact Floating-Mini Button + Small On-Demand PC-Link Icon ---
         LinearLayout hdr = new LinearLayout(this);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
@@ -172,115 +205,189 @@ public class MainActivity extends Activity {
         title.setText("RAINA");
         title.setTextColor(TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextSize(18);
+        title.setTextSize(17);
         titles.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Standalone Offline AI \u00B7 Tap Robot = Talk \u00B7 Hold = Settings");
+        sub.setText("Android System Manager \u00B7 Tap Icon = Talk");
         sub.setTextColor(MUTED);
-        sub.setTextSize(11);
+        sub.setTextSize(10.5f);
         titles.addView(sub);
         hdr.addView(titles, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        Button gear = btn("\u2699 Settings", INPUT, CYAN);
+        // Small Floating Mini-Icon launcher (shrinks RAINA into a 54dp floating icon on phone!)
+        Button miniBtn = smallIconBtn("\u25C9 Mini", INPUT, CYAN);
+        miniBtn.setOnClickListener(v -> launchFloatingMiniIcon());
+        hdr.addView(miniBtn);
+
+        // Small On-Demand PC-Connect Icon ("connect to PC at its time as a smaller icon")
+        pcLinkIconBtn = smallIconBtn("\uD83D\uDDA5", INPUT, MUTED);
+        pcLinkIconBtn.setOnClickListener(v -> openOnDemandPcConnector());
+        hdr.addView(pcLinkIconBtn);
+
+        Button gear = smallIconBtn("\u2699", INPUT, CYAN);
         gear.setOnClickListener(v -> showSettings());
         hdr.addView(gear);
         root.addView(hdr);
 
-        // One-Tap Robot Switcher Strip (All 7 RAINA Robots)
-        HorizontalScrollView hsv = new HorizontalScrollView(this);
-        hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout.LayoutParams hsvLp = new LinearLayout.LayoutParams(-1, -2);
-        hsvLp.topMargin = dp(7);
-        switcherRow = new LinearLayout(this);
-        switcherRow.setOrientation(LinearLayout.HORIZONTAL);
-        hsv.addView(switcherRow);
-        root.addView(hsv, hsvLp);
+        // --- 2. Compact Robot Icon Card + Real-Time Phone Telemetry Dashboard ---
+        LinearLayout heroCard = new LinearLayout(this);
+        heroCard.setOrientation(LinearLayout.HORIZONTAL);
+        heroCard.setGravity(Gravity.CENTER_VERTICAL);
+        heroCard.setBackground(rounded(CARD, BORDER, 14));
+        heroCard.setPadding(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(-1, -2);
+        heroLp.topMargin = dp(8);
 
-        // Active Robot Stage: Tap = Talk immediately! Long-Press = Settings!
+        int iconDp = prefs.getInt("icon_dp", 86);
+        robotStageHolder = new LinearLayout(this);
+        robotStageHolder.setGravity(Gravity.CENTER);
         robot = new RobotView(this);
         robot.setOnClickListener(v -> listen());
         robot.setOnLongClickListener(v -> {
             showSettings();
             return true;
         });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        rlp.topMargin = dp(4);
-        root.addView(robot, rlp);
+        robotStageHolder.addView(robot, new LinearLayout.LayoutParams(dp(iconDp), dp(iconDp)));
+        heroCard.addView(robotStageHolder);
+
+        LinearLayout metricsCol = new LinearLayout(this);
+        metricsCol.setOrientation(LinearLayout.VERTICAL);
+        metricsCol.setPadding(dp(10), 0, 0, 0);
 
         activeBotLabel = new TextView(this);
-        activeBotLabel.setGravity(Gravity.CENTER);
         activeBotLabel.setTextColor(CYAN);
         activeBotLabel.setTypeface(Typeface.DEFAULT_BOLD);
-        activeBotLabel.setTextSize(12);
-        root.addView(activeBotLabel);
+        activeBotLabel.setTextSize(11.5f);
+        metricsCol.addView(activeBotLabel);
 
-        // Shared-Wi-Fi PC Remote Strip: HIDDEN in standalone mode; appears automatically ONLY on shared Wi-Fi!
-        pcRemoteBar = new HorizontalScrollView(this);
-        pcRemoteBar.setHorizontalScrollBarEnabled(false);
-        pcRemoteBar.setVisibility(View.GONE);
-        LinearLayout qRow = new LinearLayout(this);
-        qRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] quicks = {
-                {"PC Vol+", "volume_up", ""},
-                {"PC Vol-", "volume_down", ""},
-                {"PC Mute", "mute", ""},
-                {"PC Desktop", "desktop", ""},
-                {"PC Screen", "screenshot", ""},
-                {"PC Health", "health", ""},
-                {"PC Sit", "pose", "sit"},
-                {"PC Walk", "pose", "walk"}
+        batMetric = metricLine("\uD83D\uDD0B Battery: probing...");
+        ramMetric = metricLine("\uD83E\uDDE0 RAM: probing...");
+        storageMetric = metricLine("\uD83D\uDCBE Storage: probing...");
+        metricsCol.addView(batMetric);
+        metricsCol.addView(ramMetric);
+        metricsCol.addView(storageMetric);
+
+        heroCard.addView(metricsCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(heroCard, heroLp);
+
+        // --- 3. One-Tap Robot Avatar Switcher (Compact) ---
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams hsvLp = new LinearLayout.LayoutParams(-1, -2);
+        hsvLp.topMargin = dp(6);
+        switcherRow = new LinearLayout(this);
+        switcherRow.setOrientation(LinearLayout.HORIZONTAL);
+        hsv.addView(switcherRow);
+        root.addView(hsv, hsvLp);
+
+        // --- 4. Android Phone Management System Controls ---
+        TextView mgrHdr = new TextView(this);
+        mgrHdr.setText("PHONE MANAGEMENT SYSTEM");
+        mgrHdr.setTextColor(CYAN);
+        mgrHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        mgrHdr.setTextSize(10.5f);
+        mgrHdr.setPadding(dp(2), dp(6), 0, dp(3));
+        root.addView(mgrHdr);
+
+        HorizontalScrollView sysStrip1 = new HorizontalScrollView(this);
+        sysStrip1.setHorizontalScrollBarEnabled(false);
+        LinearLayout sysRow1 = new LinearLayout(this);
+        sysRow1.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button appsBtn = chipBtn("\uD83D\uDCF1 Apps Manager", INPUT, CYAN);
+        appsBtn.setOnClickListener(v -> showInstalledAppsManager());
+        sysRow1.addView(appsBtn);
+
+        Button boostBtn = chipBtn("\uD83E\uDDF9 Clean RAM/Cache", INPUT, GREEN);
+        boostBtn.setOnClickListener(v -> {
+            String res = phoneMgr.cleanAppCacheAndOptimize();
+            refreshPhoneTelemetry();
+            setReply(res);
+            if (prefs.getBoolean("speak", true)) speak(res);
+        });
+        sysRow1.addView(boostBtn);
+
+        Button filesBtn = chipBtn("\uD83D\uDCC2 Phone Files", INPUT, CYAN);
+        filesBtn.setOnClickListener(v -> showPhoneFilesDialog());
+        sysRow1.addView(filesBtn);
+
+        Button audioBtn = chipBtn("\uD83D\uDD0A Phone Audio", INPUT, CYAN);
+        audioBtn.setOnClickListener(v -> showPhoneAudioDialog());
+        sysRow1.addView(audioBtn);
+
+        Button memBtn = chipBtn("\uD83E\uDDE0 Memories", INPUT, AMBER);
+        memBtn.setOnClickListener(v -> showMemoriesManagerDialog());
+        sysRow1.addView(memBtn);
+
+        sysStrip1.addView(sysRow1);
+        root.addView(sysStrip1);
+
+        HorizontalScrollView sysStrip2 = new HorizontalScrollView(this);
+        sysStrip2.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams s2Lp = new LinearLayout.LayoutParams(-1, -2);
+        s2Lp.topMargin = dp(4);
+        LinearLayout sysRow2 = new LinearLayout(this);
+        sysRow2.setOrientation(LinearLayout.HORIZONTAL);
+
+        String[][] sysPanels = {
+                {"\uD83D\uDCF6 Wi-Fi", "wifi"},
+                {"\uD83E\uDDB7 Bluetooth", "bluetooth"},
+                {"\uD83D\uDD06 Display", "display"},
+                {"\uD83D\uDD0B Battery Saver", "battery"},
+                {"\uD83D\uDCBE Storage", "storage"},
+                {"\u23F0 Alarms", "alarms"}
         };
-        for (final String[] q : quicks) {
-            Button qb = btn(q[0], INPUT, GREEN);
-            qb.setTextSize(11);
-            qb.setOnClickListener(v -> sendPcQuickAction(q[1], q[2]));
-            qRow.addView(qb);
+        for (final String[] sp : sysPanels) {
+            Button b = chipBtn(sp[0], CARD, TEXT);
+            b.setOnClickListener(v -> phoneMgr.openSystemPanel(sp[1]));
+            sysRow2.addView(b);
         }
-        pcRemoteBar.addView(qRow);
-        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
-        qlp.topMargin = dp(4);
-        root.addView(pcRemoteBar, qlp);
+        sysStrip2.addView(sysRow2);
+        root.addView(sysStrip2, s2Lp);
 
+        // --- 5. Status + Conversation Output Box ---
         statusView = new TextView(this);
         statusView.setTextColor(CYAN);
-        statusView.setTextSize(11);
-        statusView.setPadding(0, dp(3), 0, 0);
-        statusView.setText("\u25CF Standalone Android Mode (100% Offline Ready)");
+        statusView.setTextSize(10.5f);
+        statusView.setPadding(0, dp(5), 0, 0);
+        statusView.setText("\u25CF Android System Manager Active (100% Standalone Offline)");
         root.addView(statusView);
 
+        ScrollView replyScroll = new ScrollView(this);
+        replyScroll.setBackground(rounded(CARD, BORDER, 12));
+        replyScroll.setPadding(dp(10), dp(8), dp(10), dp(8));
         replyView = new TextView(this);
         replyView.setTextColor(TEXT);
-        replyView.setTextSize(13);
-        replyView.setBackground(rounded(CARD, BORDER, 10));
-        replyView.setPadding(dp(10), dp(8), dp(10), dp(8));
-        replyView.setMinLines(2);
-        replyView.setText("Hi, I'm RAINA! Tap me to speak—ask questions, learn step by step, calculate, open phone apps, set timers, or save memories offline. When we share Wi-Fi with your PC, I'll link automatically!");
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
+        replyView.setTextSize(13f);
+        replyView.setText("Hi, I'm RAINA—your standalone Android System Manager! Tap my icon above to speak, manage installed apps, clean RAM/cache, control phone audio, check storage, or tap '\u25C9 Mini' to float me as a small icon over your phone. Tap the small '\uD83D\uDDA5' icon anytime you want to link to your PC!");
+        replyScroll.addView(replyView);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, 0, 1f);
         rl.topMargin = dp(4);
-        root.addView(replyView, rl);
+        root.addView(replyScroll, rl);
 
+        // --- 6. Bottom Voice & Text Command Bar ---
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         input = new EditText(this);
-        input.setHint("Ask RAINA anything (standalone offline)...");
+        input.setHint("Ask RAINA or manage your phone...");
         input.setHintTextColor(MUTED);
         input.setTextColor(TEXT);
-        input.setBackground(rounded(INPUT, BORDER, 8));
+        input.setBackground(rounded(INPUT, BORDER, 10));
         input.setSingleLine(true);
         input.setPadding(dp(10), dp(8), dp(10), dp(8));
         row.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        Button send = btn("Send", CYAN, Color.BLACK);
+        Button send = smallIconBtn("Send", CYAN, Color.BLACK);
         send.setOnClickListener(v -> sendCommand(input.getText().toString().trim()));
         row.addView(send);
 
-        Button mic = btn("Talk", INPUT, GREEN);
+        Button mic = smallIconBtn("\uD83C\uDFA4", INPUT, GREEN);
         mic.setOnClickListener(v -> listen());
         row.addView(mic);
 
-        Button stop = btn("Stop", Color.parseColor("#3B1D28"), Color.parseColor("#F87171"));
+        Button stop = smallIconBtn("\u25A0", Color.parseColor("#3B1D28"), Color.parseColor("#F87171"));
         stop.setOnClickListener(v -> interruptNow());
         row.addView(stop);
 
@@ -290,13 +397,407 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    TextView metricLine(String initial) {
+        TextView t = new TextView(this);
+        t.setText(initial);
+        t.setTextColor(TEXT);
+        t.setTextSize(11f);
+        t.setPadding(0, dp(2), 0, 0);
+        return t;
+    }
+
+    Button smallIconBtn(String label, int bg, int fg) {
+        Button bt = new Button(this);
+        bt.setText(label);
+        bt.setTextColor(fg);
+        bt.setTextSize(11.5f);
+        bt.setTypeface(Typeface.DEFAULT_BOLD);
+        bt.setBackground(rounded(bg, BORDER, 9));
+        bt.setAllCaps(false);
+        bt.setMinWidth(0);
+        bt.setMinimumWidth(0);
+        bt.setMinHeight(0);
+        bt.setMinimumHeight(0);
+        bt.setPadding(dp(9), dp(6), dp(9), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(4);
+        bt.setLayoutParams(lp);
+        return bt;
+    }
+
+    Button chipBtn(String label, int bg, int fg) {
+        Button bt = smallIconBtn(label, bg, fg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = dp(5);
+        bt.setLayoutParams(lp);
+        return bt;
+    }
+
+    // --- Floating Mini-Robot Icon Over Phone Apps ---
+    void launchFloatingMiniIcon() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("Enable Small Floating RAINA Icon")
+                    .setMessage("Allow 'Display over other apps' once so RAINA can sit as a small draggable mini-icon on your phone screen while you use other apps.")
+                    .setPositiveButton("Grant Permission", (d, w) -> {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                        startActivityForResult(i, 88);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        startService(new Intent(this, FloatingRobotService.class));
+        Toast.makeText(this, "RAINA Mini Icon active! Tap icon to talk, long-press to close.", Toast.LENGTH_SHORT).show();
+        moveTaskToBack(true);
+    }
+
+    // --- On-Demand Small PC-Link Icon ("connect to PC at its time") ---
+    void openOnDemandPcConnector() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(BG);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        TextView info = new TextView(this);
+        info.setTextColor(TEXT);
+        info.setTextSize(12.5f);
+        boolean onWifi = WifiPeerDiscovery.isOnWifiOrHotspot(this);
+        if (pcSessionWanted && connectedPcUrl != null) {
+            info.setText("Connected to PC: " + connectedPcHost + " (" + connectedPcUrl + ")\nShared Wi-Fi active — use quick PC actions below or disconnect anytime.");
+        } else if (onWifi) {
+            info.setText("Phone Wi-Fi is active (" + WifiPeerDiscovery.getLocalWifiIp() + ").\nTap 'Connect Now on Shared Wi-Fi' whenever you want RAINA to link with your PC.");
+        } else {
+            info.setText("Wi-Fi is currently off. RAINA only connects to your PC over shared Wi-Fi — your phone runs 100% standalone right now.");
+        }
+        box.addView(info);
+
+        final EditText ipHint = field("Optional PC Wi-Fi IP hint (auto-discovered via UDP 8767)", prefs.getString("ip", ""), InputType.TYPE_CLASS_TEXT);
+        box.addView(ipHint);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("\uD83D\uDDA5 On-Demand PC Link")
+                .setView(box)
+                .setNegativeButton("Close", null)
+                .create();
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button connectBtn = chipBtn(pcSessionWanted && connectedPcUrl != null ? "Reconnect / Sync" : "Connect Now on Shared Wi-Fi", GREEN, Color.BLACK);
+        connectBtn.setOnClickListener(v -> {
+            String hint = ipHint.getText().toString().trim();
+            prefs.edit().putString("ip", hint).apply();
+            connectToPcOnDemand(dlg);
+        });
+        actionRow.addView(connectBtn);
+
+        if (pcSessionWanted || connectedPcUrl != null) {
+            Button discBtn = chipBtn("Disconnect PC", Color.parseColor("#3B1D28"), Color.parseColor("#F87171"));
+            discBtn.setOnClickListener(v -> {
+                pcSessionWanted = false;
+                connectedPcUrl = null;
+                connectedPcHost = "";
+                updatePcIconBadge();
+                Toast.makeText(this, "Disconnected from PC — back to Phone-Only mode.", Toast.LENGTH_SHORT).show();
+                dlg.dismiss();
+            });
+            actionRow.addView(discBtn);
+        }
+        box.addView(actionRow);
+
+        if (pcSessionWanted && connectedPcUrl != null) {
+            box.addView(label("PC REMOTE CONTROLS"));
+            HorizontalScrollView qScroll = new HorizontalScrollView(this);
+            LinearLayout qRow = new LinearLayout(this);
+            String[][] quicks = {
+                    {"PC Vol+", "volume_up", ""},
+                    {"PC Vol-", "volume_down", ""},
+                    {"PC Mute", "mute", ""},
+                    {"PC Desktop", "desktop", ""},
+                    {"PC Screen", "screenshot", ""},
+                    {"PC Health", "health", ""},
+                    {"PC Sit", "pose", "sit"},
+                    {"PC Walk", "pose", "walk"}
+            };
+            for (final String[] q : quicks) {
+                Button qb = chipBtn(q[0], INPUT, GREEN);
+                qb.setOnClickListener(v -> sendPcQuickAction(q[1], q[2]));
+                qRow.addView(qb);
+            }
+            qScroll.addView(qRow);
+            box.addView(qScroll);
+        }
+
+        dlg.show();
+    }
+
+    void connectToPcOnDemand(final AlertDialog dlgToClose) {
+        if (!WifiPeerDiscovery.isOnWifiOrHotspot(this)) {
+            Toast.makeText(this, "Connect phone & PC to the same Wi-Fi or hotspot first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        statusView.setText("\u25CF Searching shared Wi-Fi for RAINA Desktop...");
+        new Thread(() -> {
+            String cachedIp = prefs.getString("ip", "");
+            int cachedPort = prefs.getInt("port", 8765);
+            WifiPeerDiscovery.PeerInfo peer = WifiPeerDiscovery.discoverOnSharedWifi(MainActivity.this, cachedIp, cachedPort);
+            ui.post(() -> {
+                if (peer != null) {
+                    pcSessionWanted = true;
+                    connectedPcUrl = peer.baseUrl;
+                    connectedPcHost = peer.hostname;
+                    String hostOnly = peer.baseUrl.replace("http://", "").split(":")[0];
+                    prefs.edit().putString("ip", hostOnly).apply();
+                    syncMemoriesWithDesktop(peer.baseUrl);
+                    updatePcIconBadge();
+                    Toast.makeText(MainActivity.this, "Linked to " + peer.hostname + " on shared Wi-Fi!", Toast.LENGTH_SHORT).show();
+                    if (dlgToClose != null && dlgToClose.isShowing()) dlgToClose.dismiss();
+                } else {
+                    pcSessionWanted = false;
+                    connectedPcUrl = null;
+                    updatePcIconBadge();
+                    Toast.makeText(MainActivity.this, "No RAINA PC found on this Wi-Fi (staying in Standalone Phone Mode).", Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+
+    void updatePcIconBadge() {
+        if (pcSessionWanted && connectedPcUrl != null) {
+            pcLinkIconBtn.setText("\uD83D\uDDA5\u2713");
+            pcLinkIconBtn.setTextColor(Color.BLACK);
+            pcLinkIconBtn.setBackground(rounded(GREEN, GREEN, 9));
+            statusView.setTextColor(GREEN);
+            statusView.setText("\u25CF Linked to PC (" + connectedPcHost + ") \u00B7 Tap \uD83D\uDDA5 to manage/disconnect");
+        } else {
+            pcLinkIconBtn.setText("\uD83D\uDDA5");
+            pcLinkIconBtn.setTextColor(WifiPeerDiscovery.isOnWifiOrHotspot(this) ? CYAN : MUTED);
+            pcLinkIconBtn.setBackground(rounded(INPUT, BORDER, 9));
+            statusView.setTextColor(CYAN);
+            statusView.setText("\u25CF Android System Manager Active (100% Standalone Offline)");
+        }
+    }
+
+    // --- Android Phone Management Dialogs (Apps, Files, Audio, Memories) ---
+    void showInstalledAppsManager() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(BG);
+        wrap.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        EditText search = field("Search installed phone apps...", "", InputType.TYPE_CLASS_TEXT);
+        wrap.addView(search);
+
+        ScrollView sv = new ScrollView(this);
+        final LinearLayout listCol = new LinearLayout(this);
+        listCol.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(listCol);
+        wrap.addView(sv, new LinearLayout.LayoutParams(-1, dp(360)));
+
+        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("\uD83D\uDCF1 Installed Phone Apps Manager")
+                .setView(wrap)
+                .setPositiveButton("Close", null)
+                .create();
+
+        final Runnable populate = () -> {
+            listCol.removeAllViews();
+            List<PhoneSystemManager.AppEntry> apps = phoneMgr.listLaunchableApps(search.getText().toString());
+            int cap = Math.min(apps.size(), 80);
+            for (int i = 0; i < cap; i++) {
+                final PhoneSystemManager.AppEntry app = apps.get(i);
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(6), dp(6), dp(6), dp(6));
+
+                TextView nm = new TextView(MainActivity.this);
+                nm.setText(app.label);
+                nm.setTextColor(TEXT);
+                nm.setTextSize(13f);
+                row.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                Button openBtn = smallIconBtn("Open", INPUT, GREEN);
+                openBtn.setOnClickListener(v -> {
+                    phoneMgr.launchPackage(app.packageName);
+                    dlg.dismiss();
+                });
+                row.addView(openBtn);
+
+                Button infoBtn = smallIconBtn("Manage", CARD, CYAN);
+                infoBtn.setOnClickListener(v -> phoneMgr.openAppDetailsSettings(app.packageName));
+                row.addView(infoBtn);
+
+                listCol.addView(row);
+            }
+        };
+        populate.run();
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            public void onTextChanged(CharSequence s, int st, int b, int c) { populate.run(); }
+            public void afterTextChanged(Editable s) {}
+        });
+        dlg.show();
+    }
+
+    void showPhoneFilesDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(BG);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        PhoneSystemManager.TelemetrySnapshot ts = phoneMgr.sampleTelemetry();
+        TextView stSummary = new TextView(this);
+        stSummary.setTextColor(TEXT);
+        stSummary.setTextSize(12.5f);
+        stSummary.setText(String.format(Locale.US, "Internal Storage: %.1f GB used / %.1f GB total (%.1f GB free)\n\n• %s\n\n• %s\n\n• %s",
+                ts.storageUsedGb, ts.storageTotalGb, ts.storageFreeGb,
+                phoneMgr.inspectPhoneFolder("downloads"),
+                phoneMgr.inspectPhoneFolder("documents"),
+                phoneMgr.inspectPhoneFolder("pictures")));
+        box.addView(stSummary);
+
+        Button openSysStorage = chipBtn("Open Android Storage Manager", CYAN, Color.BLACK);
+        openSysStorage.setOnClickListener(v -> phoneMgr.openSystemPanel("storage"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = dp(10);
+        box.addView(openSysStorage, lp);
+
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("\uD83D\uDCC2 Phone Storage & Folders")
+                .setView(box)
+                .setPositiveButton("Done", null)
+                .show();
+    }
+
+    void showPhoneAudioDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(BG);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        final TextView mediaLbl = label("Media Volume: " + phoneMgr.getStreamPercent(AudioManager.STREAM_MUSIC) + "%");
+        box.addView(mediaLbl);
+        box.addView(seek(100, phoneMgr.getStreamPercent(AudioManager.STREAM_MUSIC), new Chg() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) {
+                if (u) phoneMgr.setStreamPercent(AudioManager.STREAM_MUSIC, p);
+                mediaLbl.setText("Media Volume: " + p + "%");
+            }
+        }));
+
+        final TextView ringLbl = label("Ring & Notification Volume: " + phoneMgr.getStreamPercent(AudioManager.STREAM_RING) + "%");
+        box.addView(ringLbl);
+        box.addView(seek(100, phoneMgr.getStreamPercent(AudioManager.STREAM_RING), new Chg() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) {
+                if (u) phoneMgr.setStreamPercent(AudioManager.STREAM_RING, p);
+                ringLbl.setText("Ring & Notification Volume: " + p + "%");
+            }
+        }));
+
+        final TextView alarmLbl = label("Alarm Volume: " + phoneMgr.getStreamPercent(AudioManager.STREAM_ALARM) + "%");
+        box.addView(alarmLbl);
+        box.addView(seek(100, phoneMgr.getStreamPercent(AudioManager.STREAM_ALARM), new Chg() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) {
+                if (u) phoneMgr.setStreamPercent(AudioManager.STREAM_ALARM, p);
+                alarmLbl.setText("Alarm Volume: " + p + "%");
+            }
+        }));
+
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("\uD83D\uDD0A Phone Audio Controller")
+                .setView(box)
+                .setPositiveButton("Done", null)
+                .show();
+    }
+
+    void showMemoriesManagerDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(BG);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        final EditText newMem = field("Add a note or preference to remember locally...", "", InputType.TYPE_CLASS_TEXT);
+        box.addView(newMem);
+
+        final TextView listTv = new TextView(this);
+        listTv.setTextColor(TEXT);
+        listTv.setTextSize(12.5f);
+        listTv.setPadding(0, dp(8), 0, dp(8));
+        Runnable refreshList = () -> {
+            List<String> m = brain.listMemories(25);
+            if (m.isEmpty()) {
+                listTv.setText("No saved memories yet.");
+            } else {
+                StringBuilder sb = new StringBuilder();
+                for (String item : m) sb.append("• ").append(item).append("\n");
+                listTv.setText(sb.toString());
+            }
+        };
+        refreshList.run();
+
+        Button addBtn = chipBtn("Save Memory Locally", CYAN, Color.BLACK);
+        addBtn.setOnClickListener(v -> {
+            String txt = newMem.getText().toString().trim();
+            if (!txt.isEmpty()) {
+                Toast.makeText(this, brain.saveMemory(txt), Toast.LENGTH_SHORT).show();
+                newMem.setText("");
+                refreshList.run();
+            }
+        });
+        box.addView(addBtn);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(listTv);
+        box.addView(sv, new LinearLayout.LayoutParams(-1, dp(220)));
+
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("\uD83E\uDDE0 Local Phone Memory")
+                .setView(box)
+                .setNeutralButton("Clear All", (d, w) -> {
+                    brain.clearMemories();
+                    Toast.makeText(this, "Cleared local phone memories.", Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton("Done", null)
+                .show();
+    }
+
+    // --- Periodic Phone Hardware Telemetry Ticker ---
+    void refreshPhoneTelemetry() {
+        PhoneSystemManager.TelemetrySnapshot ts = phoneMgr.sampleTelemetry();
+        String batTxt = "\uD83D\uDD0B Battery: " + (ts.batteryPct >= 0 ? ts.batteryPct + "%" : "OK")
+                + (ts.charging ? " \u26A1" : "")
+                + (ts.tempCelsius > 0 ? String.format(Locale.US, " \u00B7 %.1f\u00B0C", ts.tempCelsius) : "");
+        String ramTxt = String.format(Locale.US, "\uD83E\uDDE0 RAM: %.1f / %.1f GB (%d%%)", ts.ramUsedGb, ts.ramTotalGb, ts.ramPercent);
+        String stTxt = String.format(Locale.US, "\uD83D\uDCBE Storage: %.1f GB free (%d%% used)", ts.storageFreeGb, ts.storagePercent);
+        batMetric.setText(batTxt);
+        ramMetric.setText(ramTxt);
+        storageMetric.setText(stTxt);
+        if (pcSessionWanted && !WifiPeerDiscovery.isOnWifiOrHotspot(this)) {
+            pcSessionWanted = false;
+            connectedPcUrl = null;
+        }
+        updatePcIconBadge();
+    }
+
+    void startPhoneTelemetryTicker() {
+        new Thread(() -> {
+            while (active) {
+                try {
+                    ui.post(this::refreshPhoneTelemetry);
+                    Thread.sleep(4000);
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
+    }
+
     void interruptNow() {
         if (tts != null) tts.stop();
         setVisualState("interrupted");
-        if (sharedWifiPeerUrl != null) {
-            postJson(sharedWifiPeerUrl, "/api/interrupt", "{}", null);
+        if (pcSessionWanted && connectedPcUrl != null) {
+            postJson(connectedPcUrl, "/api/interrupt", "{}", null);
         }
-        setReply("Interrupted. Tap me anytime to continue.");
+        setReply("Interrupted. Tap my icon anytime to continue.");
     }
 
     void refreshSwitcherStrip() {
@@ -307,28 +808,28 @@ public class MainActivity extends Activity {
             LinearLayout chip = new LinearLayout(this);
             chip.setOrientation(LinearLayout.HORIZONTAL);
             chip.setGravity(Gravity.CENTER_VERTICAL);
-            chip.setPadding(dp(8), dp(5), dp(10), dp(5));
-            chip.setBackground(rounded(sel ? CYAN : CARD, sel ? CYAN : BORDER, 16));
+            chip.setPadding(dp(7), dp(4), dp(9), dp(4));
+            chip.setBackground(rounded(sel ? CYAN : CARD, sel ? CYAN : BORDER, 14));
 
-            Bitmap thumb = robot.getThumbnail(idx, dp(26));
+            Bitmap thumb = robot.getThumbnail(idx, dp(20));
             if (thumb != null) {
                 ImageView iv = new ImageView(this);
                 iv.setImageBitmap(thumb);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(24), dp(24));
-                ilp.rightMargin = dp(5);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(18), dp(18));
+                ilp.rightMargin = dp(4);
                 chip.addView(iv, ilp);
             }
 
             TextView tv = new TextView(this);
             tv.setText(ROBOT_NAMES[idx]);
-            tv.setTextSize(11);
+            tv.setTextSize(10.5f);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setTextColor(sel ? Color.parseColor("#04101F") : TEXT);
             chip.addView(tv);
 
-            chip.setOnClickListener(v -> selectRobotFormat(idx, true));
+            chip.setOnClickListener(v -> selectRobotFormat(idx, pcSessionWanted));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-            clp.rightMargin = dp(6);
+            clp.rightMargin = dp(5);
             switcherRow.addView(chip, clp);
         }
         String style = prefs.getString("style", "Natural Conversation");
@@ -340,28 +841,13 @@ public class MainActivity extends Activity {
         saveColors();
         refreshSwitcherStrip();
         robot.invalidate();
-        if (syncPc && sharedWifiPeerUrl != null && fmt >= 0 && fmt < ROBOT_IDS.length) {
+        if (syncPc && connectedPcUrl != null && fmt >= 0 && fmt < ROBOT_IDS.length) {
             try {
                 JSONObject j = new JSONObject().put("action", "format").put("value", ROBOT_IDS[fmt]);
-                postJson(sharedWifiPeerUrl, "/api/quick", j.toString(), null);
+                postJson(connectedPcUrl, "/api/quick", j.toString(), null);
             } catch (Exception ignored) {
             }
         }
-    }
-
-    Button btn(String t, int bg, int fg) {
-        Button bt = new Button(this);
-        bt.setText(t);
-        bt.setTextColor(fg);
-        bt.setBackground(rounded(bg, BORDER, 8));
-        bt.setAllCaps(false);
-        bt.setMinWidth(0);
-        bt.setMinimumWidth(0);
-        bt.setPadding(dp(9), dp(5), dp(9), dp(5));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = dp(4);
-        bt.setLayoutParams(lp);
-        return bt;
     }
 
     void loadAppearance() {
@@ -402,7 +888,7 @@ public class MainActivity extends Activity {
 
     void postJson(String peerBase, String path, String jsonBody, Cb cb) {
         if (peerBase == null) {
-            if (cb != null) ui.post(() -> cb.done(null, "Not on shared Wi-Fi"));
+            if (cb != null) ui.post(() -> cb.done(null, "Not connected"));
             return;
         }
         new Thread(() -> {
@@ -434,11 +920,11 @@ public class MainActivity extends Activity {
     }
 
     void sendPcQuickAction(String action, String value) {
-        if (sharedWifiPeerUrl == null) return;
+        if (connectedPcUrl == null) return;
         setVisualState("executing");
         try {
             JSONObject j = new JSONObject().put("action", action).put("value", value);
-            postJson(sharedWifiPeerUrl, "/api/quick", j.toString(), (body, err) -> {
+            postJson(connectedPcUrl, "/api/quick", j.toString(), (body, err) -> {
                 setVisualState("idle");
                 if (body != null) {
                     try {
@@ -453,11 +939,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Phone-local commands ALWAYS run directly on the phone even when sharing Wi-Fi! */
-    boolean isPhoneSpecificCommand(String low) {
-        return low.contains("phone") || low.contains("alarm")
-                || (low.startsWith("open ") && (low.contains("camera") || low.contains("whatsapp") || low.contains("clock")))
-                || low.startsWith("remember ") || low.contains("memories");
+    boolean isPhoneCommand(String low) {
+        return low.contains("phone") || low.contains("battery") || low.contains("ram") || low.contains("storage")
+                || low.contains("clean cache") || low.contains("alarm") || low.contains("timer")
+                || low.startsWith("open ") || low.startsWith("launch ") || low.startsWith("remember ")
+                || low.contains("memories") || low.contains("volume") || low.contains("bluetooth") || low.contains("wifi");
     }
 
     void sendCommand(String text) {
@@ -469,7 +955,22 @@ public class MainActivity extends Activity {
         final String effStyle = RainaStandaloneBrain.selectAutoStyle(text, cfgStyle, autoStyle);
         String low = text.toLowerCase(Locale.ROOT).trim();
 
-        // Voice style switching on phone
+        if (low.equals("connect to pc") || low.equals("connect pc") || low.equals("link pc")) {
+            connectToPcOnDemand(null);
+            return;
+        }
+        if (low.equals("disconnect pc") || low.equals("disconnect from pc")) {
+            pcSessionWanted = false;
+            connectedPcUrl = null;
+            updatePcIconBadge();
+            setReply("Disconnected from PC — running 100% standalone on your Android phone.");
+            return;
+        }
+        if (low.contains("mini icon") || low.contains("float icon") || low.equals("minimize")) {
+            launchFloatingMiniIcon();
+            return;
+        }
+
         for (String sName : RainaStandaloneBrain.RESPONSE_STYLES) {
             if (low.contains(sName.toLowerCase(Locale.ROOT))) {
                 prefs.edit().putString("style", sName).putBoolean("auto_style", false).apply();
@@ -481,16 +982,18 @@ public class MainActivity extends Activity {
             }
         }
 
-        // If sharing Wi-Fi with PC AND not a phone-specific action, leverage PC's warm Llama engine with instant standalone fallback!
-        final String peer = sharedWifiPeerUrl;
-        if (peer != null && prefs.getBoolean("wifi_sync", true) && !isPhoneSpecificCommand(low)) {
+        // Only route general AI questions to PC IF user explicitly connected to PC via the small icon!
+        final String peer = connectedPcUrl;
+        if (pcSessionWanted && peer != null && !isPhoneCommand(low)) {
             setVisualState("thinking");
-            setReply("Thinking...");
+            setReply("Asking linked PC Llama engine...");
             try {
                 JSONObject req = new JSONObject().put("text", text).put("style", effStyle);
                 postJson(peer, "/api/chat", req.toString(), (body, err) -> {
                     if (err != null || body == null) {
-                        sharedWifiPeerUrl = null;
+                        pcSessionWanted = false;
+                        connectedPcUrl = null;
+                        updatePcIconBadge();
                         runStandaloneOnPhone(text, effStyle);
                         return;
                     }
@@ -524,63 +1027,10 @@ public class MainActivity extends Activity {
             }));
             ui.post(() -> {
                 setVisualState("idle");
+                refreshPhoneTelemetry();
                 setReply(rep);
                 if (prefs.getBoolean("speak", true)) speak(rep);
             });
-        }).start();
-    }
-
-    /**
-     * Automatic Shared-Wi-Fi Watcher:
-     * - When NOT on Wi-Fi (cellular / offline): stays 100% silent in Standalone Android Mode!
-     * - When on Wi-Fi: checks if RAINA Desktop is on the SAME Wi-Fi; links & syncs memories automatically!
-     */
-    void startSharedWifiWatcher() {
-        new Thread(() -> {
-            while (polling) {
-                try {
-                    if (!prefs.getBoolean("wifi_sync", true) || !WifiPeerDiscovery.isOnWifiOrHotspot(MainActivity.this)) {
-                        sharedWifiPeerUrl = null;
-                        syncedThisSession = false;
-                        ui.post(() -> {
-                            pcRemoteBar.setVisibility(View.GONE);
-                            statusView.setTextColor(CYAN);
-                            statusView.setText("\u25CF Standalone Android Mode (100% Offline Ready)");
-                        });
-                    } else {
-                        String cachedIp = prefs.getString("ip", "");
-                        int cachedPort = prefs.getInt("port", 8765);
-                        WifiPeerDiscovery.PeerInfo peer = WifiPeerDiscovery.discoverOnSharedWifi(MainActivity.this, cachedIp, cachedPort);
-                        if (peer != null) {
-                            sharedWifiPeerUrl = peer.baseUrl;
-                            // Remember discovered LAN IP for instant reconnect next time on same Wi-Fi
-                            String hostOnly = peer.baseUrl.replace("http://", "").split(":")[0];
-                            prefs.edit().putString("ip", hostOnly).apply();
-
-                            if (!syncedThisSession) {
-                                syncedThisSession = true;
-                                syncMemoriesWithDesktop(peer.baseUrl);
-                            }
-                            final WifiPeerDiscovery.PeerInfo fp = peer;
-                            ui.post(() -> {
-                                pcRemoteBar.setVisibility(View.VISIBLE);
-                                statusView.setTextColor(GREEN);
-                                statusView.setText("\u25CF Shared Wi-Fi Linked: " + fp.hostname + " \u00B7 " + fp.model);
-                            });
-                        } else {
-                            sharedWifiPeerUrl = null;
-                            syncedThisSession = false;
-                            ui.post(() -> {
-                                pcRemoteBar.setVisibility(View.GONE);
-                                statusView.setTextColor(CYAN);
-                                statusView.setText("\u25CF Standalone Android Mode (Wi-Fi active, PC not on this Wi-Fi)");
-                            });
-                        }
-                    }
-                    Thread.sleep(5000);
-                } catch (Exception ignored) {
-                }
-            }
         }).start();
     }
 
@@ -643,6 +1093,12 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         setVisualState("idle");
+        if (req == 88) {
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                launchFloatingMiniIcon();
+            }
+            return;
+        }
         if (req == 77 && res == RESULT_OK && data != null) {
             ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (r != null && !r.isEmpty()) {
@@ -657,8 +1113,8 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextColor(CYAN);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextSize(12);
-        t.setPadding(0, dp(12), 0, dp(4));
+        t.setTextSize(11.5f);
+        t.setPadding(0, dp(10), 0, dp(4));
         return t;
     }
 
@@ -698,7 +1154,23 @@ public class MainActivity extends Activity {
         box.setPadding(dp(16), dp(12), dp(16), dp(16));
         sv.addView(box);
 
-        // 1. Conversational Response Style (All 8 Modes + Auto-Select)
+        // 1. Robot Icon Size on Phone + Floating Mini-Icon
+        final int curDp = prefs.getInt("icon_dp", 86);
+        final TextView szLbl = label("ROBOT ICON SIZE ON PHONE: " + curDp + "dp");
+        box.addView(szLbl);
+        box.addView(seek(80, curDp - 56, new Chg() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) {
+                int newDp = 56 + p;
+                prefs.edit().putInt("icon_dp", newDp).apply();
+                szLbl.setText("ROBOT ICON SIZE ON PHONE: " + newDp + "dp");
+                robot.setLayoutParams(new LinearLayout.LayoutParams(dp(newDp), dp(newDp)));
+            }
+        }));
+        Button floatNow = chipBtn("\u25C9 Pop Out as Small Floating Phone Icon (54dp)", CYAN, Color.BLACK);
+        floatNow.setOnClickListener(v -> launchFloatingMiniIcon());
+        box.addView(floatNow);
+
+        // 2. Conversational Response Style (All 8 Modes)
         box.addView(label("CONVERSATIONAL RESPONSE STYLE (8 MODES)"));
         Spinner styleSpin = new Spinner(this);
         styleSpin.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, RainaStandaloneBrain.RESPONSE_STYLES));
@@ -722,54 +1194,24 @@ public class MainActivity extends Activity {
         autoStChk.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("auto_style", on).apply());
         box.addView(autoStChk);
 
-        // 2. Shared-Wi-Fi Auto-Discovery & Optional Manual Override
-        box.addView(label("SHARED WI-FI PC SYNC (AUTO-CONNECTS ONLY ON SHARED WI-FI)"));
-        CheckBox wifiSyncChk = new CheckBox(this);
-        wifiSyncChk.setText("Auto-discover & sync with RAINA Desktop when sharing Wi-Fi");
-        wifiSyncChk.setTextColor(TEXT);
-        wifiSyncChk.setChecked(prefs.getBoolean("wifi_sync", true));
-        wifiSyncChk.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("wifi_sync", on).apply());
-        box.addView(wifiSyncChk);
-
-        EditText ip = field("Optional PC LAN IP override (auto-discovered on Wi-Fi)", prefs.getString("ip", ""), InputType.TYPE_CLASS_TEXT);
-        box.addView(ip);
-        Button saveIp = btn("Save Optional LAN Hint", INPUT, CYAN);
-        saveIp.setOnClickListener(v -> {
-            prefs.edit().putString("ip", ip.getText().toString().trim()).apply();
-            Toast.makeText(this, "Saved! RAINA will auto-link whenever on the same Wi-Fi.", Toast.LENGTH_SHORT).show();
-        });
-        box.addView(saveIp);
-
-        // 3. Robot Format Selector
-        box.addView(label("CHOOSE ROBOT (ALL 7 RAINA 3D & VECTOR ROBOTS)"));
+        // 3. Robot Format Selector & Color Themes
+        box.addView(label("CHOOSE ROBOT (ALL 7 RAINA ROBOTS)"));
         Spinner botSpin = new Spinner(this);
         botSpin.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, ROBOT_NAMES));
         botSpin.setSelection(robot.format);
         botSpin.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> a, View v, int pos, long id) {
-                selectRobotFormat(pos, true);
+                selectRobotFormat(pos, pcSessionWanted);
             }
             public void onNothingSelected(AdapterView<?> a) {}
         });
         box.addView(botSpin);
 
-        CheckBox walkChk = new CheckBox(this);
-        walkChk.setText("Animate walking stride");
-        walkChk.setTextColor(TEXT);
-        walkChk.setChecked(robot.walking);
-        walkChk.setOnCheckedChangeListener((b, on) -> {
-            robot.walking = on;
-            saveColors();
-        });
-        box.addView(walkChk);
-
-        // 4. RAINA 8 Color Themes + Custom Mixer
         box.addView(label("RAINA COLOR THEMES"));
         LinearLayout pr1 = new LinearLayout(this), pr2 = new LinearLayout(this);
         for (int i = 0; i < PRESETS.length; i++) {
             final String[] ps = PRESETS[i];
-            Button bt = btn(ps[0], INPUT, Color.parseColor(ps[3]));
-            bt.setTextSize(11);
+            Button bt = smallIconBtn(ps[0], INPUT, Color.parseColor(ps[3]));
             bt.setOnClickListener(v -> {
                 robot.shell = Color.parseColor(ps[1]);
                 robot.trim = Color.parseColor(ps[2]);
@@ -783,8 +1225,8 @@ public class MainActivity extends Activity {
         box.addView(pr1);
         box.addView(pr2);
 
-        // 5. Voice Customiser
-        box.addView(label("OFFLINE PHONE VOICE CUSTOMISER"));
+        // 4. Voice Customiser
+        box.addView(label("OFFLINE PHONE VOICE"));
         CheckBox sp = new CheckBox(this);
         sp.setText("Speak RAINA replies aloud");
         sp.setTextColor(TEXT);
@@ -792,11 +1234,11 @@ public class MainActivity extends Activity {
         sp.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("speak", on).apply());
         box.addView(sp);
 
-        TextView pl = new TextView(this), sl = new TextView(this), vl = new TextView(this);
-        for (TextView t : new TextView[]{pl, sl, vl}) t.setTextColor(MUTED);
+        final TextView pl = new TextView(this), sl = new TextView(this);
+        pl.setTextColor(MUTED);
+        sl.setTextColor(MUTED);
         pl.setText("Pitch: " + prefs.getInt("pitch", 0));
         sl.setText("Speed: " + (prefs.getInt("speed10", 10) / 10f) + "x");
-        vl.setText("Volume: " + prefs.getInt("volume", 95) + "%");
         box.addView(pl);
         box.addView(seek(20, prefs.getInt("pitch", 0) + 10, new Chg() {
             public void onProgressChanged(SeekBar s, int p, boolean u) {
@@ -811,29 +1253,9 @@ public class MainActivity extends Activity {
                 sl.setText("Speed: " + ((p + 5) / 10f) + "x");
             }
         }));
-        box.addView(vl);
-        box.addView(seek(100, prefs.getInt("volume", 95), new Chg() {
-            public void onProgressChanged(SeekBar s, int p, boolean u) {
-                prefs.edit().putInt("volume", p).apply();
-                vl.setText("Volume: " + p + "%");
-            }
-        }));
-        Button prev = btn("Preview Voice", GREEN, Color.BLACK);
-        prev.setOnClickListener(v -> speak("Hi, I'm RAINA, running standalone offline right on your phone!"));
-        box.addView(prev);
-
-        // 6. Local Phone Memory Manager
-        box.addView(label("LOCAL PHONE MEMORY (" + brain.listMemories(50).size() + " SAVED)"));
-        Button clrMem = btn("Clear Phone Memories & History", Color.parseColor("#3B1D28"), Color.parseColor("#F87171"));
-        clrMem.setOnClickListener(v -> {
-            brain.clearMemories();
-            brain.clearHistory();
-            Toast.makeText(this, "Cleared local phone memories and chat history.", Toast.LENGTH_SHORT).show();
-        });
-        box.addView(clrMem);
 
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("RAINA Standalone Settings")
+                .setTitle("RAINA Phone System Settings")
                 .setView(sv)
                 .setPositiveButton("Done", null)
                 .show();
@@ -841,7 +1263,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        polling = false;
+        active = false;
         if (tts != null) {
             tts.stop();
             tts.shutdown();

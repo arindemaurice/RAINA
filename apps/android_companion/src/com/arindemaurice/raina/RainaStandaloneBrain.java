@@ -358,9 +358,42 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
             return "It's " + tm + " on " + dt + ".";
         }
 
-        // 3. Phone Battery, RAM, Storage & Diagnostics
-        if (low.matches(".*\\b(battery|ram|memory usage|storage|free space|diagnose|phone health|system info|wifi ip)\\b.*")) {
-            return phoneHardwareSummary();
+        // 3. Phone Battery, Temperature, RAM, Storage, Volume, Cache Cleanup & Folder Management
+        PhoneSystemManager sysMgr = new PhoneSystemManager(ctx);
+        if (low.contains("clean cache") || low.contains("free ram") || low.contains("boost phone") || low.contains("optimize phone")) {
+            return sysMgr.cleanAppCacheAndOptimize();
+        }
+        if (low.contains("volume up") || low.contains("louder") || low.contains("increase volume")) {
+            return sysMgr.adjustPhoneVolume("up");
+        }
+        if (low.contains("volume down") || low.contains("quieter") || low.contains("lower volume")) {
+            return sysMgr.adjustPhoneVolume("down");
+        }
+        if (low.equals("mute") || low.equals("mute phone") || low.contains("toggle mute")) {
+            return sysMgr.adjustPhoneVolume("mute");
+        }
+        if (low.contains("downloads folder") || low.contains("list downloads")) {
+            return sysMgr.inspectPhoneFolder("downloads");
+        }
+        if (low.contains("documents folder") || low.contains("list documents")) {
+            return sysMgr.inspectPhoneFolder("documents");
+        }
+        if (low.contains("pictures folder") || low.contains("photos folder")) {
+            return sysMgr.inspectPhoneFolder("pictures");
+        }
+        if (low.matches(".*\\b(battery|temperature|ram|memory usage|storage|free space|diagnose|phone health|system info|wifi ip)\\b.*")) {
+            PhoneSystemManager.TelemetrySnapshot ts = sysMgr.sampleTelemetry();
+            return String.format(
+                    Locale.US,
+                    "Phone System Status (%s): Battery %s%s (%.1f°C), RAM %.1f/%.1f GB (%d%%), Storage %.1f GB free (%.1f/%.1f GB), Wi-Fi: %s.",
+                    ts.deviceModel,
+                    ts.batteryPct >= 0 ? (ts.batteryPct + "%") : "OK",
+                    ts.charging ? " charging" : "",
+                    ts.tempCelsius,
+                    ts.ramUsedGb, ts.ramTotalGb, ts.ramPercent,
+                    ts.storageFreeGb, ts.storageUsedGb, ts.storageTotalGb,
+                    ts.wifiIp != null ? ts.wifiIp : "Standalone Offline"
+            );
         }
 
         // 4. Local Phone Memories

@@ -271,6 +271,16 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
         self.assertIn("TRANSPORT_WIFI", android_wifi)
         self.assertIn("RAINA_DISCOVER_V1", android_wifi)
 
+        android_mgr = (
+            PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina" / "PhoneSystemManager.java"
+        ).read_text(encoding="utf-8")
+        android_float = (
+            PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina" / "FloatingRobotService.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("listLaunchableApps", android_mgr)
+        self.assertIn("cleanAppCacheAndOptimize", android_mgr)
+        self.assertIn("TYPE_APPLICATION_OVERLAY", android_float)
+
         ios_wifi = (PROJECT_ROOT / "apps" / "ios_companion" / "RainaIOSApp" / "WifiPeerSync.swift").read_text(encoding="utf-8")
         self.assertIn("requiredInterfaceType: .wifi", ios_wifi)
         self.assertIn("RAINA_DISCOVER_V1", ios_wifi)
