@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -e
+CONTENTS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+APP_ROOT="$CONTENTS_DIR/Resources/app"
+export RAINA_HOME="${HOME}/Library/Application Support/RAINA"
+mkdir -p "$RAINA_HOME/database" "$RAINA_HOME/models/installed"
+
+if [ -x "$CONTENTS_DIR/MacOS/RAINA-bin" ]; then
+    exec "$CONTENTS_DIR/MacOS/RAINA-bin" "$@"
+fi
+
+for PY in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 "$(command -v python3 || true)"; do
+    if [ -n "$PY" ] && [ -x "$PY" ]; then
+        if "$PY" -c "import tkinter" >/dev/null 2>&1; then
+            VENV_DIR="$RAINA_HOME/.venv"
+            if ! "$PY" -c "import PIL" >/dev/null 2>&1; then
+                if [ ! -x "$VENV_DIR/bin/python3" ]; then
+                    "$PY" -m venv --system-site-packages "$VENV_DIR"
+                    "$VENV_DIR/bin/pip" install --quiet Pillow sounddevice numpy mss pystray faster-whisper || "$VENV_DIR/bin/pip" install --quiet Pillow
+                fi
+                PY="$VENV_DIR/bin/python3"
+            fi
+            cd "$APP_ROOT"
+            export PYTHONPATH="$APP_ROOT"
+            exec "$PY" -m apps.desktop_companion.main "$@"
+        fi
+    fi
+done
+
+osascript -e 'display alert "RAINA — Python 3 + Tkinter Needed" message "Install Python 3 from python.org or run: brew install python-tk@3.12, or download the pre-compiled native RAINA-1.0.0-macOS.dmg from GitHub Releases." as informational'
+exit 1

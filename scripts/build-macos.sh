@@ -15,20 +15,23 @@ echo "============================================================"
 
 cargo build --workspace --release
 
-# Generate macOS .icns from raina_head.png if iconutil/sips are available
-if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+# Generate macOS .icns from raina_head.png if not already present
+if [ ! -f "robot/appearance/assets/raina.icns" ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
     ICONSET_DIR="$(mktemp -d)/raina.iconset"
     mkdir -p "${ICONSET_DIR}"
     SRC_PNG="robot/appearance/assets/raina_head.png"
     for SZ in 16 32 128 256 512; do
-        sips -z "${SZ}" "${SZ}" "${SRC_PNG}" --out "${ICONSET_DIR}/icon_${SZ}x${SZ}.png" >/dev/null
+        sips -z "${SZ}" "${SZ}" "${SRC_PNG}" --out "${ICONSET_DIR}/icon_${SZ}x${SZ}.png" >/dev/null || true
         SZ2=$((SZ * 2))
-        sips -z "${SZ2}" "${SZ2}" "${SRC_PNG}" --out "${ICONSET_DIR}/icon_${SZ}x${SZ}@2x.png" >/dev/null
+        sips -z "${SZ2}" "${SZ2}" "${SRC_PNG}" --out "${ICONSET_DIR}/icon_${SZ}x${SZ}@2x.png" >/dev/null || true
     done
     iconutil -c icns "${ICONSET_DIR}" -o "robot/appearance/assets/raina.icns" || true
 fi
 
-PY_BIN="${PYTHON_BIN:-python3}"
+PY_SYS="${PYTHON_BIN:-python3}"
+VENV_DIR="$(mktemp -d)/venv"
+"${PY_SYS}" -m venv --system-site-packages "${VENV_DIR}"
+PY_BIN="${VENV_DIR}/bin/python"
 "${PY_BIN}" -m pip install --upgrade pip pyinstaller Pillow sounddevice numpy mss pystray faster-whisper
 "${PY_BIN}" -m PyInstaller --noconfirm --clean RAINA.spec
 

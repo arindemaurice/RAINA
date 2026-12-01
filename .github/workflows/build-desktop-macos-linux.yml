@@ -79,10 +79,13 @@ jobs:
           retention-days: 90
 
   publish-github-release:
-    name: Publish macOS & Linux Installers to GitHub Releases (v1.0.0)
+    name: Publish Cross-Platform Installers to GitHub Releases (v1.0.0)
     needs: [build-macos, build-linux]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout Mobile Release Assets
+        uses: actions/checkout@v4
+
       - name: Download macOS Artifacts
         uses: actions/download-artifact@v4
         with:
@@ -101,13 +104,17 @@ jobs:
           tag_name: v1.0.0
           name: "RAINA v1.0.0 — Cross-Platform Offline AI Desktop & Mobile Suite"
           body: |
-            ## RAINA v1.0.0 — Native Cross-Platform Downloads
+            ## RAINA v1.0.0 — Cross-Platform Downloads
             - **macOS (Apple Silicon / macOS 13+):** `RAINA-1.0.0-macOS.dmg` (open & drag `RAINA.app` to `/Applications`) or `RAINA-1.0.0-macOS-App.zip`
             - **Linux (Ubuntu / Debian / Mint):** `RAINA_1.0.0_amd64.deb` (`sudo apt install ./RAINA_1.0.0_amd64.deb`)
             - **Linux (Universal Portable AppImage):** `RAINA-1.0.0-Linux-x86_64.AppImage` (`chmod +x` and run directly)
+            - **Android (Standalone Offline + Shared-Wi-Fi Sync):** `RAINA-Mobile-1.0.0.apk`
+            - **iOS (Instant Offline Home-Screen Bundle):** `RAINA-iOS-Standalone.html` (native `.ipa` also available in Actions)
           files: |
             release_assets/macos/RAINA-1.0.0-macOS.dmg
             release_assets/macos/RAINA-1.0.0-macOS-App.zip
             release_assets/linux/RAINA_1.0.0_amd64.deb
             release_assets/linux/RAINA-1.0.0-Linux-x86_64.AppImage
             release_assets/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
+            dist/android/RAINA-Mobile-1.0.0.apk
+            dist/ios/RAINA-iOS-Standalone.html

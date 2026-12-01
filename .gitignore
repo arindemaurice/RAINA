@@ -1,5 +1,9 @@
 ﻿/target
-dist/
+dist/RAINA/
+dist/windows/*.exe
+dist/windows/*.zip
+dist/android/*.idsig
+dist/android/RAINA-Mobile-0.5.0.apk
 build/
 ai/llama_cpp/bin/
 database/*.db*
