@@ -317,8 +317,8 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
                     mock.patch.object(sys, "executable", str(fake_app / "RAINA.exe")),
                 ):
                     frozen_res = runtime_paths.ensure_tcltk_runtime()
-                    self.assertEqual(Path(frozen_res["TCL_LIBRARY"]), fake_app / "lib" / "tcl8.6")
-                    self.assertEqual(Path(frozen_res["TK_LIBRARY"]), fake_app / "lib" / "tk8.6")
+                    self.assertEqual(Path(frozen_res["TCL_LIBRARY"]).resolve(), (fake_app / "lib" / "tcl8.6").resolve())
+                    self.assertEqual(Path(frozen_res["TK_LIBRARY"]).resolve(), (fake_app / "lib" / "tk8.6").resolve())
 
             # 3. Verify RAINA.spec has zero hardcoded usernames and registers pyi_rth_tcltk.py
             spec_txt = (PROJECT_ROOT / "RAINA.spec").read_text(encoding="utf-8")
