@@ -77,10 +77,37 @@ pub fn probe_storage(path: &Path) -> Result<StorageInfo, String> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn probe_storage(path: &Path) -> Result<StorageInfo, String> {
+    let mut check_path = path.to_path_buf();
+    while !check_path.exists() {
+        if let Some(parent) = check_path.parent() {
+            check_path = parent.to_path_buf();
+        } else {
+            break;
+        }
+    }
+    let display = check_path.display().to_string();
+    let out = std::process::Command::new("df")
+        .arg("-k")
+        .arg("-P")
+        .arg(&check_path)
+        .output()
+        .map_err(|e| format!("df failed: {}", e))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut total_bytes: u64 = 0;
+    let mut used_bytes: u64 = 0;
+    let mut available_bytes: u64 = 0;
+    if let Some(data_line) = stdout.lines().nth(1) {
+        let cols: Vec<&str> = data_line.split_whitespace().collect();
+        if cols.len() >= 4 {
+            total_bytes = cols[1].parse::<u64>().unwrap_or(0) * 1024;
+            used_bytes = cols[2].parse::<u64>().unwrap_or(0) * 1024;
+            available_bytes = cols[3].parse::<u64>().unwrap_or(0) * 1024;
+        }
+    }
     Ok(StorageInfo {
-        target_path: path.display().to_string(),
-        total_bytes: 0,
-        available_bytes: 0,
-        used_bytes: 0,
+        target_path: display,
+        total_bytes,
+        available_bytes,
+        used_bytes,
     })
 }
