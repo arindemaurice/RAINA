@@ -151,19 +151,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download Windows Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: RAINA-Windows-Desktop
           path: release_assets/windows
 
       - name: Download macOS & iOS Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: RAINA-Apple-Suite
           path: release_assets/apple
 
       - name: Download Linux Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: RAINA-Linux-Desktop
           path: release_assets/linux
