@@ -1,9 +1,10 @@
 ﻿# RAINA Release Checksums
 # Publisher & Author: Arinde Maurice
 # Signer Certificate: CN=Arinde Maurice, O=Arinde Maurice, OU=RAINA Autonomous Systems (Thumbprint: CC7FC03D2E6B3D96B3EA726C2291C415A1E59461)
-# Generated UTC     : 2026-11-30T07:33:47Z
+# Generated UTC     : 2026-12-02T06:23:54Z
 
 b32ae98ec178bb4e3cfec96d2acb87b707fef69cff46df905f9c80203c221fc8  ArindeMaurice-CodeSign.cer
+587cabde6da8434b2137c5c2d26b1874dc7daa7779d882c7f87ab9d82b0611ac  Deactivate-And-Delete-RYNA.bat
 82b21d46b7be9762c2b03a7dc7f74584e8ee3f72f532dcc9efbfce6a42bc28dc  RAINA-Portable-0.5.0-win-x64.zip
-21f9a82ada9a5b50f9d43f804fd5cd3b0d0c395b49efedb394092170c3a811d9  RAINA-Setup-0.5.0-win-x64.exe
-21f9a82ada9a5b50f9d43f804fd5cd3b0d0c395b49efedb394092170c3a811d9  RAINA-Setup-1.0.0.exe
+30eb7514b5e3f134d29397dfc42880748f6ebbbd8048ade4266426f212608d72  RAINA-Setup-0.5.0-win-x64.exe
+30eb7514b5e3f134d29397dfc42880748f6ebbbd8048ade4266426f212608d72  RAINA-Setup-1.0.0.exe

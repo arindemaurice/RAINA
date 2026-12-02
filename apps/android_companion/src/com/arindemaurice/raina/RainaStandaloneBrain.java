@@ -66,25 +66,73 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
 
     private final Context ctx;
     private String lastTopic = "";
+    private String activeUserId = "default";
+    private String activeUserName = "Guest";
 
     public interface TimerCallback {
         void onTimerDue(String message);
     }
 
     public RainaStandaloneBrain(Context context) {
-        super(context, "raina_standalone.db", null, 1);
+        super(context, "raina_standalone.db", null, 2);
         this.ctx = context.getApplicationContext();
+        loadActiveUser();
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT UNIQUE, created_at INTEGER)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT, content TEXT, created_at INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS user_profiles (user_id TEXT PRIMARY KEY, display_name TEXT, humour_score REAL DEFAULT 0.52, active INTEGER DEFAULT 0)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT DEFAULT 'default', content TEXT, created_at INTEGER, UNIQUE(user_id, content))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT DEFAULT 'default', role TEXT, content TEXT, created_at INTEGER)");
+        db.execSQL("INSERT OR IGNORE INTO user_profiles(user_id, display_name, humour_score, active) VALUES ('default', 'Guest', 0.52, 1)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         onCreate(db);
+        try { db.execSQL("ALTER TABLE memories ADD COLUMN user_id TEXT DEFAULT 'default'"); } catch (Exception ignored) {}
+        try { db.execSQL("ALTER TABLE history ADD COLUMN user_id TEXT DEFAULT 'default'"); } catch (Exception ignored) {}
+    }
+
+    private void loadActiveUser() {
+        try {
+            SQLiteDatabase db = getReadableDatabase();
+            try (Cursor c = db.rawQuery("SELECT user_id, display_name FROM user_profiles WHERE active = 1 LIMIT 1", null)) {
+                if (c.moveToFirst()) {
+                    activeUserId = c.getString(0);
+                    activeUserName = c.getString(1);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public String switchOrCreateUser(String rawName) {
+        String clean = rawName == null ? "" : rawName.trim().replaceAll("[.,!?\"']+$", "").trim();
+        String uid = clean.isEmpty() || clean.equalsIgnoreCase("guest")
+                ? "default"
+                : clean.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+        if (uid.isEmpty()) uid = "default";
+        String disp = uid.equals("default") ? "Guest" : (Character.toUpperCase(clean.charAt(0)) + clean.substring(1));
+
+        SQLiteDatabase db = getWritableDatabase();
+        boolean existed = false;
+        try (Cursor c = db.rawQuery("SELECT 1 FROM user_profiles WHERE user_id = ?", new String[]{uid})) {
+            existed = c.moveToFirst();
+        }
+        db.execSQL("UPDATE user_profiles SET active = 0");
+        ContentValues cv = new ContentValues();
+        cv.put("user_id", uid);
+        cv.put("display_name", disp);
+        cv.put("active", 1);
+        db.insertWithOnConflict("user_profiles", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+        activeUserId = uid;
+        activeUserName = disp;
+        if (uid.equals("default")) {
+            return "Switched to an isolated Guest profile! Tell me your name anytime to create your own profile.";
+        }
+        return existed
+                ? ("Welcome back, " + disp + "! Switched to your private profile and memories.")
+                : ("Great to meet you, " + disp + "! Created your own independent profile—your memories and chats stay strictly yours.");
     }
 
     public static String selectAutoStyle(String text, String configured, boolean auto) {
@@ -115,7 +163,7 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
         return configured;
     }
 
-    // --- Honest Local SQLite Memory CRUD ---
+    // --- Honest Per-User Isolated Local SQLite Memory CRUD ---
     public String saveMemory(String fact) {
         String clean = fact == null ? "" : fact.trim();
         if (clean.isEmpty()) return "Tell me what you'd like me to remember.";
@@ -124,28 +172,30 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
         }
         SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
+        cv.put("user_id", activeUserId);
         cv.put("content", clean);
         cv.put("created_at", System.currentTimeMillis());
         long row = db.insertWithOnConflict("memories", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
-        return row != -1 ? ("Saved to your phone's local memory: " + clean + ".") : "Couldn't verify saving to phone storage.";
+        return row != -1 ? ("Saved to " + activeUserName + "'s private phone memory: " + clean + ".") : "Couldn't verify saving to phone storage.";
     }
 
     public List<String> listMemories(int limit) {
         List<String> out = new ArrayList<>();
         SQLiteDatabase db = getReadableDatabase();
-        try (Cursor c = db.rawQuery("SELECT content FROM memories ORDER BY created_at DESC LIMIT ?", new String[]{String.valueOf(limit)})) {
+        try (Cursor c = db.rawQuery("SELECT content FROM memories WHERE user_id = ? ORDER BY created_at DESC LIMIT ?", new String[]{activeUserId, String.valueOf(limit)})) {
             while (c.moveToNext()) out.add(c.getString(0));
         }
         return out;
     }
 
     public int clearMemories() {
-        return getWritableDatabase().delete("memories", null, null);
+        return getWritableDatabase().delete("memories", "user_id = ?", new String[]{activeUserId});
     }
 
     public void recordTurn(String role, String content) {
         SQLiteDatabase db = getWritableDatabase();
         ContentValues cv = new ContentValues();
+        cv.put("user_id", activeUserId);
         cv.put("role", role);
         cv.put("content", content);
         cv.put("created_at", System.currentTimeMillis());
@@ -153,7 +203,7 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
     }
 
     public void clearHistory() {
-        getWritableDatabase().delete("history", null, null);
+        getWritableDatabase().delete("history", "user_id = ?", new String[]{activeUserId});
     }
 
     // --- Real Standalone Phone Device Controls ---
@@ -336,7 +386,10 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
     public String processStandalone(String rawText, String activeStyle, TimerCallback timerCb) {
         String clean = rawText == null ? "" : rawText.trim();
         if (clean.isEmpty()) return "";
-        String stripped = clean.replaceAll("(?i)^(?:hey\\s+raina|hi\\s+raina|raina|please|can you)\\s*,?\\s*", "").trim();
+        String stripped = clean.replaceAll("(?i)^(?:hello\\s+raina|hey\\s+raina|hi\\s+raina|raina|please|can you)\\s*,?\\s*", "").trim();
+        if (stripped.isEmpty()) {
+            return activeUserName.equals("Guest") ? "Hi! I'm listening—what can I help you with?" : ("Hi " + activeUserName + "! I'm listening—go ahead.");
+        }
         String low = stripped.toLowerCase(Locale.ROOT).replaceAll("[.!?]+$", "");
 
         recordTurn("user", clean);
@@ -346,9 +399,28 @@ public class RainaStandaloneBrain extends SQLiteOpenHelper {
     }
 
     private String computeReply(String stripped, String low, String style, TimerCallback timerCb) {
-        // 1. Identity
+        // 1. Identity & Independent Multi-User Profiles (Never assumes Maurice!)
         if (low.matches("^(what('?s| is) your name|who are you|introduce yourself)$")) {
-            return "I'm RAINA! I run standalone offline right here on your phone—teaching concepts, helping with code, running calculations, saving memories, and controlling phone apps—and I automatically link with your PC whenever we share Wi-Fi.";
+            String greet = activeUserName.equals("Guest") ? "Hey!" : ("Hey " + activeUserName + "!");
+            return greet + " I'm RAINA—your standalone offline mobile AI companion. I keep separate profiles and memories for everyone who uses me, control phone apps, and link with your PC whenever we share Wi-Fi.";
+        }
+        if (low.matches("^(who am i|what('?s| is) my name|whose profile is this)$")) {
+            return activeUserName.equals("Guest")
+                    ? "You're currently on the Guest profile—I never assume everyone is Maurice! Say 'My name is ...' to create your own personal profile."
+                    : ("You're " + activeUserName + "! Your profile currently has " + listMemories(50).size() + " private memory item(s).");
+        }
+        if (low.matches("^(i('?m| am) (a new user|a different person|not maurice)|switch to guest)$")) {
+            return switchOrCreateUser("Guest");
+        }
+        Matcher mSwitchUser = Pattern.compile("(?i)^(?:switch\\s+(?:user|profile)\\s+(?:to\\s+)?|new\\s+user\\s*[:\\-]?\\s*|my\\s+name\\s+is\\s+|call\\s+me\\s+|(?:hi|hello|hey)\\s*,?\\s*i(?:'m| am)\\s+)([A-Za-z][A-Za-z\\-']{1,22})$").matcher(stripped);
+        if (mSwitchUser.find()) {
+            String cand = mSwitchUser.group(1);
+            if (!cand.toLowerCase(Locale.ROOT).matches("tired|good|fine|ready|here|working|coding|learning|raina|ryna")) {
+                return switchOrCreateUser(cand);
+            }
+        }
+        if (low.matches("^(tell me a joke|make me laugh|say something funny)$")) {
+            return "Why do programmers prefer dark mode? Because light attracts bugs—and honestly, neon cyan suits me way better.";
         }
 
         // 2. Time & Date

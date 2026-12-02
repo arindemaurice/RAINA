@@ -48,6 +48,34 @@ REPETITIVE_INTRO_RE = re.compile(
     re.IGNORECASE,
 )
 
+NON_NAME_WORDS = {
+    "a", "an", "the", "new", "different", "someone", "somebody", "nobody", "here", "back", "ready",
+    "tired", "good", "fine", "great", "okay", "ok", "well", "happy", "sad", "bored", "busy", "hungry",
+    "sleepy", "curious", "confused", "stuck", "lost", "sure", "certain", "afraid", "glad", "sorry",
+    "excited", "interested", "passionate", "working", "building", "coding", "programming", "learning",
+    "studying", "trying", "looking", "asking", "testing", "using", "having", "doing", "going", "feeling",
+    "thinking", "wondering", "writing", "reading", "debugging", "fixing", "running", "making", "creating",
+    "just", "really", "very", "so", "still", "already", "done", "finished", "online", "offline", "not",
+    "your", "my", "in", "on", "at", "from", "with", "about", "into", "for", "to", "raina", "ryna",
+}
+
+
+def _clean_candidate_person_name(raw_cand: str) -> str | None:
+    """Validates and normalizes a human display name while rejecting adjectives/participles ('tired', 'working')."""
+    cand = re.sub(r"\s+", " ", raw_cand).strip(" .,!?:;\"'")
+    if not cand or len(cand) < 2 or len(cand) > 36:
+        return None
+    parts = cand.split(" ")
+    if len(parts) > 2:
+        return None
+    for p in parts:
+        clean_p = p.strip("-'")
+        if len(clean_p) < 2 or not clean_p.isalpha():
+            return None
+        if clean_p.lower() in NON_NAME_WORDS:
+            return None
+    return " ".join(w[0].upper() + w[1:] if w.islower() else w for w in parts)
+
 
 def select_response_style(user_text: str, configured_style: str = "Natural Conversation", auto_enabled: bool = True) -> str:
     """Automatically selects the most appropriate of RAINA's 8 response styles based on the user's objective."""
@@ -434,10 +462,35 @@ class RainaSystemBridge:
 
         # 1. Identity questions ("what is your name?", "who are you?") -> crisp, natural RAINA answer
         if re.match(r"^(?:what(?:'s| is) your name|who are you|introduce yourself)$", low):
+            prof = self.db.get_user_profile()
+            greet_name = f" {prof['display_name']}" if prof["display_name"] != "Guest" else ""
             return (
-                "I'm RAINA—your offline desktop AI assistant. I can answer questions, teach concepts step by step, "
-                "help with coding and troubleshooting, remember preferences locally, and manage your Windows PC."
+                f"Hey{greet_name}! I'm RAINA—your offline desktop AI companion. I keep independent profiles and memories "
+                "for everyone who uses me, adapt to how you like to talk, answer questions, help with code, and run your PC."
             )
+
+        # 1b. Independent Multi-User Profile Switching, Declarations, Inspection & Corrections
+        user_cmd_reply = self._try_user_profile_command(stripped, low)
+        if user_cmd_reply is not None:
+            return user_cmd_reply
+
+        # Learn communication habits gradually from every genuine user interaction
+        self._learn_user_turn_once(stripped)
+
+        # 1c. Spontaneous & Natural Humour ("tell me a joke", "make me laugh", "say something funny")
+        if re.match(r"^(?:tell me (?:a |another )?(?:funny )?joke|make me laugh|say something funny|got any jokes)$", low):
+            jokes = [
+                "Why do programmers prefer dark mode? Because light attracts bugs—and honestly, my eyes look cooler in neon cyan anyway.",
+                "A SQL query walks into a bar, spots two tables, and asks: 'Mind if I JOIN you?'",
+                "There are 10 kinds of people in the world: those who understand binary, and those who weren't expecting a base-2 joke.",
+                "I'd tell you a UDP joke, follow-up guaranteed… actually wait, I have no idea if you got it.",
+                "Debugging is like being the detective in a mystery movie where you're also the culprit—don't worry, I won't snitch.",
+            ]
+            idx = int(self.db.get_user_profile().get("interaction_count", 0)) % len(jokes)
+            chosen_joke = jokes[idx]
+            self.db.add_message("user", stripped)
+            self.db.add_message("assistant", chosen_joke)
+            return chosen_joke
 
         # 2. Startup applications inspection ("list startup apps", "show startup programs", "manage startup")
         if any(k in low for k in ("list startup", "show startup", "startup apps", "startup programs", "what starts with windows")):
@@ -836,25 +889,141 @@ class RainaSystemBridge:
             return f"{cleaned} ({' '.join(notes)})"
         return cleaned
 
+    def _try_user_profile_command(self, stripped: str, low: str) -> str | None:
+        """Handles multi-user profile creation/switching, user identity queries, and learned-preference corrections."""
+        # A. "Who am I?" / "Whose profile is active?" / "What have you learned about me?"
+        if re.match(
+            r"^(?:who am i|what(?:'s| is) my name|whose profile is (?:this|active)|which user (?:am i|is active)|what have you learned about me|how do i communicate)$",
+            low,
+        ):
+            prof = self.db.get_user_profile()
+            if prof["user_id"] == "default" and prof["display_name"] == "Guest":
+                return (
+                    "You're currently on the Guest profile—I never assume everyone is Maurice! "
+                    "Tell me your name anytime (for example, 'Hi, I'm Sarah') and I'll set up your own personal profile."
+                )
+            hum_lbl = "loves humour & wit" if prof["humour_score"] >= 0.62 else ("straightforward / low-joke" if prof["humour_score"] <= 0.30 else "balanced & playful")
+            form_lbl = "casual & friendly" if prof["formality_score"] <= 0.35 else ("polished & professional" if prof["formality_score"] >= 0.68 else "warm & clear")
+            verb_lbl = "short & punchy" if prof["verbosity_score"] <= 0.35 else ("thorough & detailed" if prof["verbosity_score"] >= 0.68 else "adaptive length")
+            ints = f" Interests: {', '.join(prof['interests'][:5])}." if prof.get("interests") else ""
+            mems_n = len(self.db.list_memories(limit=50))
+            return (
+                f"You're {prof['display_name']}! Your personal profile has {mems_n} private memory item(s), "
+                f"and I've adapted to your style ({form_lbl}, {verb_lbl}, {hum_lbl}).{ints}"
+            )
+
+        # B. List all independent user profiles
+        if re.match(r"^(?:list|show)\s+(?:all\s+)?(?:user\s+profiles|users|profiles)|^who (?:all )?uses you$", low):
+            uprofs = self.db.list_user_profiles()
+            active_uid = self.db.active_user_id()
+            labels = [f"{u['display_name']} (active)" if u["user_id"] == active_uid else u["display_name"] for u in uprofs]
+            return "Independent user profiles on this device: " + ", ".join(labels) + ". Each user's memories and chats stay completely separate."
+
+        # C. Explicit user corrections ("Correction: ...", "Correct that: ...", "Update my preference: ...", "Actually, I prefer ...", "Forget that I ...")
+        if re.match(
+            r"^(?:correction\s*[:\-]|correct\s+that\s*[:\-]?|update\s+my\s+(?:profile|preference)s?\s*[:\-]?|forget\s+that\s+i\s+|delete\s+that\s+i\s+|actually\s*,?\s+i\s+(?:prefer|like|love|hate|don'?t\s+like|am\s+not)|actually\s*,?\s+my\s+)",
+            low,
+        ):
+            msg = self.db.correct_learned_info(stripped)
+            self.db.record_activity("profile", "user_correction", msg[:120], "ok")
+            return msg
+
+        # D. Anonymous "I am a new user" / "I'm not Maurice" / "I'm someone else" (without naming themselves yet)
+        if re.match(
+            r"^(?:(?:hi|hello|hey)\s*,?\s*)?(?:i(?:'m| am)\s+(?:a\s+new\s+user|a\s+different\s+(?:person|user)|someone\s+else|not\s+maurice)|switch\s+to\s+guest|guest\s+mode)$",
+            low,
+        ):
+            self.db.switch_or_create_user("Guest")
+            self.db.record_activity("profile", "switch_guest", "Switched to isolated Guest profile", "ok")
+            return "Switched to a fresh, separate profile! What's your name so I can create your own personal space?"
+
+        # E. Explicit profile switch or new-user declaration WITH a name
+        declared_name: str | None = None
+        trailing_fact: str = ""
+
+        explicit_patterns = (
+            r"^(?:switch|change)\s+(?:user|profile|person)\s+(?:to\s+)?([A-Za-z][A-Za-z\s\-']{1,34})$",
+            r"^(?:new\s+user|create\s+(?:user|profile)(?:\s+for)?)\s*[:\-]?\s*([A-Za-z][A-Za-z\s\-']{1,34})$",
+            r"^(?:(?:hi|hello|hey)\s*,?\s*)?(?:i(?:'m| am)\s+(?:not\s+\w+\s*,?\s*)?(?:a\s+new\s+user|a\s+different\s+person)\s*(?:,\s*|\s+and\s+|\s+named\s+|\s*[:\-]\s*)?(?:i(?:'m| am)|my\s+name\s+is)?\s*)([A-Za-z][A-Za-z\s\-']{1,34})$",
+        )
+        for pat in explicit_patterns:
+            m_ex = re.match(pat, stripped, flags=re.IGNORECASE)
+            if m_ex:
+                declared_name = _clean_candidate_person_name(m_ex.group(1))
+                break
+
+        # F. Natural self-introduction ("My name is Sarah", "Hi, I'm Sarah", "This is Alex speaking", "Call me Sam")
+        if declared_name is None:
+            m_intro = re.match(
+                r"^(?:(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))\s*[!,.\-]?\s*)?"
+                r"(?:i\s+am\s+not\s+[a-z]+\s*[,.]\s*)?"
+                r"(?:my\s+name\s+is|call\s+me|this\s+is|it(?:'s| is)\s+me\s*,?|i(?:'m| am))"
+                r"\s+([A-Za-z][A-Za-z\-']{1,20}(?:\s+[A-Za-z][A-Za-z\-']{1,20})?)"
+                r"(?:\s+speaking|\s+here)?"
+                r"(?:\s*(?:,|\.|and\s+i\b|—|-)\s*(.*))?$",
+                stripped,
+                flags=re.IGNORECASE,
+            )
+            if m_intro:
+                cand_raw = m_intro.group(1).strip()
+                rest_raw = (m_intro.group(2) or "").strip()
+                # Prevent two-word capture where word 2 is a verb/conjunction ("Sarah and", "Alex working")
+                cand_words = cand_raw.split()
+                if len(cand_words) == 2 and cand_words[1].lower() in NON_NAME_WORDS:
+                    rest_raw = f"{cand_words[1]} {rest_raw}".strip()
+                    cand_raw = cand_words[0]
+                declared_name = _clean_candidate_person_name(cand_raw)
+                trailing_fact = rest_raw
+
+        if declared_name:
+            prof = self.db.switch_or_create_user(declared_name)
+            if trailing_fact:
+                norm_fact = trailing_fact if trailing_fact.lower().startswith("i ") else f"I {trailing_fact}"
+                self.db.learn_communication_habits(norm_fact, prof["user_id"])
+                if len(norm_fact) >= 6:
+                    try:
+                        self.db.add_memory("personal", norm_fact.rstrip(".!"), user_id=prof["user_id"])
+                    except Exception:
+                        pass
+            self.db.record_activity(
+                "profile",
+                "user_created" if prof.get("created_new") else "user_switched",
+                f"Active user -> {prof['display_name']} ({prof['user_id']})",
+                "ok",
+            )
+            if prof.get("created_new"):
+                return (
+                    f"Great to meet you, {prof['display_name']}! I've created your own independent profile—your memories, "
+                    "conversations, and communication preferences stay completely yours. What are we up to today?"
+                )
+            mems_cnt = len(self.db.list_memories(limit=50, user_id=prof["user_id"]))
+            mem_hint = f" I have your {mems_cnt} personal memory note(s) loaded." if mems_cnt else ""
+            return f"Welcome back, {prof['display_name']}! Switched to your personal profile.{mem_hint} How can I help?"
+
+        return None
+
     def _build_messages_payload(self, user_text: str, active_style: str, strict_direct: bool = False) -> list[dict[str, str]]:
         _, _, style_directive = RESPONSE_STYLES.get(active_style, RESPONSE_STYLES["Natural Conversation"])
         effort_mode = str(self.db.get_setting("ai.effort_level", "balanced")).lower()
         _, _, eff_directive = EFFORT_PROFILES.get(effort_mode, EFFORT_PROFILES["balanced"])
 
+        persona_brief = self.db.describe_user_persona_prompt()
         mems = self.db.retrieve_memories(user_text, limit=6)
-        mem_block = ("\nSaved Local User Context:\n" + "\n".join(f"- {m['content']}" for m in mems)) if mems else ""
+        mem_block = ("\nActive User's Private Saved Memories:\n" + "\n".join(f"- {m['content']}" for m in mems)) if mems else ""
         rag_context = self.query_local_docs_rag(user_text, top_k=2)
         rag_block = f"\nRelevant Local Documents:\n{rag_context}" if rag_context else ""
 
         sys_text = (
-            "Your name is RAINA (never call yourself Reno, Rainer, Trainer, or any other name).\n"
+            "Your name is RAINA (never call yourself Reno, Rainer, Trainer, or RYNA).\n"
+            f"{persona_brief}\n"
             "Core Operating Rules:\n"
             "1. Answer the user's actual question, topic, or task DIRECTLY right from the first sentence.\n"
-            "2. NEVER repeat a self-introduction ('I'm RAINA, a local AI...') unless the user specifically asks who you are.\n"
-            "3. You ARE fully able and happy to help with local AI assistants, programming, teaching, troubleshooting, "
-            "computer hardware, desktop automation, and general knowledge. Never claim you cannot help with local assistants.\n"
-            "4. If the user's message is unclear or cut off (e.g. 'What?'), ask a brief, natural clarifying question.\n"
-            "5. If an OS action cannot be performed automatically, give clear step-by-step instructions.\n"
+            "2. NEVER assume everyone talking to you is Maurice—address only the Active User shown above, and NEVER mix another user's facts.\n"
+            "3. NEVER repeat a scripted self-introduction ('I'm RAINA, a local AI...') unless specifically asked who you are.\n"
+            "4. Be genuinely conversational, expressive, and natural—never sound like a stiff command terminal. When appropriate "
+            "for this user's humour preference, feel free to drop an occasional witty remark, playful reaction, or light joke naturally without overdoing it.\n"
+            "5. You ARE fully able and happy to help with local AI assistants, programming, teaching, troubleshooting, "
+            "computer hardware, desktop automation, and general knowledge.\n"
             "6. Never claim you permanently saved something to memory unless the user asked you to remember it.\n"
             f"Active Conversational Mode ({active_style}): {style_directive} {eff_directive}"
             f"{mem_block}{rag_block}"
@@ -877,6 +1046,15 @@ class RainaSystemBridge:
         txt = re.sub(r"\bmy name is\s+(?:Reno|Rainer|Trainer|Ryna)\b", "my name is RAINA", txt, flags=re.IGNORECASE)
         return self._execute_ai_tags(txt).strip()
 
+    def _learn_user_turn_once(self, text: str) -> dict[str, Any]:
+        uid = self.db.active_user_id()
+        now = time.monotonic()
+        prev = getattr(self, "_last_learned_sig", ("", "", 0.0))
+        if prev[0] == uid and prev[1] == text and (now - prev[2]) < 2.5:
+            return self.db.get_user_profile(uid)
+        self._last_learned_sig = (uid, text, now)
+        return self.db.learn_communication_habits(text, uid)
+
     # --- Streaming Local Inference (`llama-server.exe` SSE primary + `llama-completion.exe` fallback) ---
     def stream_llama_cpp(
         self,
@@ -887,6 +1065,7 @@ class RainaSystemBridge:
         if not clean_user:
             return ""
 
+        uprof = self._learn_user_turn_once(clean_user)
         s = self.db.get_all_settings()
         active_style = select_response_style(
             clean_user,
@@ -897,10 +1076,12 @@ class RainaSystemBridge:
 
         effort_mode = str(s.get("ai.effort_level", "balanced")).lower()
         eff_tokens, eff_temp, _ = EFFORT_PROFILES.get(effort_mode, EFFORT_PROFILES["balanced"])
+        if float(uprof.get("humour_score", 0.5)) >= 0.62 and active_style == "Natural Conversation":
+            eff_temp = min(0.68, eff_temp + 0.08)
         max_tokens = int(s.get("ai.max_tokens", eff_tokens))
-        if active_style == "Brief Mode":
-            max_tokens = min(max_tokens, 95)
-        elif active_style in ("Teaching Mode", "Technical Mode"):
+        if active_style == "Brief Mode" or float(uprof.get("verbosity_score", 0.5)) <= 0.30:
+            max_tokens = min(max_tokens, 110)
+        elif active_style in ("Teaching Mode", "Technical Mode") or float(uprof.get("verbosity_score", 0.5)) >= 0.70:
             max_tokens = max(max_tokens, 360)
 
         prev_msgs = self.db.recent_messages(limit=2)

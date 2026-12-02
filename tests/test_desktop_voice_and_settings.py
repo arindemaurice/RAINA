@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import inspect
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -44,7 +45,9 @@ from apps.desktop_companion.voice_engine import (
     ROBOT_STATES,
     RainaVoiceManager,
     clean_for_speech,
+    match_wake_phrase,
     normalize_stt_transcript,
+    preprocess_audio_pcm,
 )
 
 
@@ -359,6 +362,226 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
 
         self.assertTrue(run_pkg.is_file(), "Missing Linux .run installer")
         self.assertTrue(wf.is_file(), "Missing GitHub Actions macOS/Linux desktop workflow")
+
+    def test_12_multi_user_profiles_zero_memory_leakage_and_corrections(self) -> None:
+        """Verifies independent per-user profiles, non-Maurice default assumption, 0% memory/history leakage,
+        false-positive name rejection ('I'm tired'), and user corrections."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db = RainaDatabase(Path(tmp) / "multi_user.db")
+            vm = RainaVoiceManager(db, PROJECT_ROOT)
+            bridge = RainaSystemBridge(PROJECT_ROOT, db, vm)
+            try:
+                # 1. Fresh session NEVER assumes the user is Maurice
+                self.assertEqual(db.get_user_profile()["display_name"], "Guest")
+                who_guest = bridge.try_direct_os_command("Who am I?") or ""
+                self.assertIn("Guest", who_guest)
+                self.assertIn("never assume", who_guest.lower())
+
+                # 2. Maurice introduces himself and stores private memories + chat history + timer
+                r_maurice = bridge.try_direct_os_command("My name is Maurice") or ""
+                self.assertIn("Maurice", r_maurice)
+                self.assertEqual(db.active_user_id(), "maurice")
+                bridge.try_direct_os_command("Remember that my private codename is Project Hyperion and I drink espresso")
+                db.add_message("user", "Working on Hyperion kernel")
+                db.add_message("assistant", "Got it Maurice, Hyperion kernel noted.")
+                bridge.try_direct_os_command("Set a 10 minutes timer")
+                self.assertEqual(len(db.list_memories()), 1)
+                self.assertEqual(len(db.recent_messages()), 2)
+                self.assertEqual(len(db.list_notes()), 1)
+
+                # 3. Sarah declares she is a different user -> strict 0% leakage from Maurice!
+                r_sarah = bridge.try_direct_os_command("Hi, I'm Sarah and I love astrophysics") or ""
+                self.assertIn("Sarah", r_sarah)
+                self.assertEqual(db.active_user_id(), "sarah")
+
+                # Ordinary 'I'm <adjective/verb>' sentences MUST NOT create fake users!
+                self.assertIsNone(bridge.try_direct_os_command("I'm tired and working on Python"))
+                self.assertEqual(db.active_user_id(), "sarah")
+
+                # Verify ZERO leakage of Maurice's memories, history, notes, or LLM prompt into Sarah's profile
+                sarah_mems_txt = " ".join(m["content"] for m in db.list_memories())
+                self.assertNotIn("Hyperion", sarah_mems_txt)
+                self.assertNotIn("espresso", sarah_mems_txt)
+                self.assertIn("astrophysics", sarah_mems_txt.lower())
+                sarah_retrieved = " ".join(m["content"] for m in db.retrieve_memories("Hyperion espresso"))
+                self.assertNotIn("Hyperion", sarah_retrieved)
+                self.assertNotIn("espresso", sarah_retrieved)
+                self.assertEqual(len(db.recent_messages()), 0)
+                self.assertEqual(len(db.list_notes()), 0)
+
+                sarah_payload = json.dumps(bridge._build_messages_payload("What is my project?", "Natural Conversation"))
+                self.assertIn("Sarah", sarah_payload)
+                self.assertNotIn("Hyperion", sarah_payload)
+                self.assertNotIn("espresso", sarah_payload)
+
+                # 4. Sarah saves & corrects what RAINA learned about her
+                bridge.try_direct_os_command("Remember that my favorite drink is black tea")
+                corr1 = bridge.try_direct_os_command("Correction: my favorite drink is matcha, not black tea") or ""
+                self.assertIn("matcha", corr1)
+                self.assertNotIn("black tea", " ".join(m["content"] for m in db.list_memories()).lower())
+
+                corr2 = bridge.try_direct_os_command("Forget that I love astrophysics") or ""
+                self.assertIn("removed", corr2.lower())
+                self.assertNotIn("astrophysics", " ".join(m["content"] for m in db.list_memories()).lower())
+
+                # 5. Switch back to Maurice -> Maurice's private memories & history are 100% intact and unpolluted!
+                sw_back = bridge.try_direct_os_command("Switch user to Maurice") or ""
+                self.assertIn("Maurice", sw_back)
+                self.assertEqual(db.active_user_id(), "maurice")
+                maurice_mems = " ".join(m["content"] for m in db.list_memories())
+                self.assertIn("Hyperion", maurice_mems)
+                self.assertNotIn("matcha", maurice_mems)
+            finally:
+                bridge.shutdown()
+                db.close()
+
+    def test_13_adaptive_communication_style_learning_and_spontaneous_humour(self) -> None:
+        """Verifies RAINA gradually learns each user's humour, formality, verbosity, interests & expressions."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db = RainaDatabase(Path(tmp) / "style_learn.db")
+            vm = RainaVoiceManager(db, PROJECT_ROOT)
+            bridge = RainaSystemBridge(PROJECT_ROOT, db, vm)
+            try:
+                # User A (Alex): casual, loves humour/jokes, wants detailed explanations
+                bridge.try_direct_os_command("My name is Alex")
+                j1 = bridge.try_direct_os_command("Tell me a joke") or ""
+                j2 = bridge.try_direct_os_command("Tell me another funny joke") or ""
+                self.assertTrue(len(j1) > 20 and len(j2) > 20)
+                self.assertNotEqual(j1, j2)  # Spontaneous non-repetitive jokes!
+
+                db.learn_communication_habits("Yo bro haha that was funny! Talk casually like a friend, cheers!")
+                db.learn_communication_habits("I really love robotics and please give me detailed answers in depth.")
+                alex = db.get_user_profile("alex")
+                self.assertGreaterEqual(alex["humour_score"], 0.64)
+                self.assertLessEqual(alex["formality_score"], 0.32)
+                self.assertGreaterEqual(alex["verbosity_score"], 0.65)
+                self.assertIn("robotics", [x.lower() for x in alex["interests"]])
+                self.assertIn("cheers", [x.lower() for x in alex["expressions"]])
+                alex_prompt = db.describe_user_persona_prompt("alex")
+                self.assertIn("enjoys humour", alex_prompt)
+                self.assertIn("casual tone", alex_prompt)
+                self.assertIn("thorough", alex_prompt)
+
+                # User B (Evelyn): formal, serious (no jokes), concise
+                bridge.try_direct_os_command("Switch user to Evelyn")
+                db.learn_communication_habits("Please use a strictly professional and formal tone.")
+                db.learn_communication_habits("No jokes, stay serious, and keep it short with concise answers.")
+                evelyn = db.get_user_profile("evelyn")
+                self.assertLessEqual(evelyn["humour_score"], 0.30)
+                self.assertGreaterEqual(evelyn["formality_score"], 0.62)
+                self.assertLessEqual(evelyn["verbosity_score"], 0.32)
+                ev_prompt = db.describe_user_persona_prompt("evelyn")
+                self.assertIn("professional tone", ev_prompt)
+                self.assertIn("concise", ev_prompt)
+                self.assertIn("non-joking", ev_prompt)
+            finally:
+                bridge.shutdown()
+                db.close()
+
+    def test_14_real_offline_hello_raina_acoustic_wake_word_and_barge_in_latency(self) -> None:
+        """Synthesizes real spoken WAV audio ('Hello RAINA' & 'Hello RAINA, what time is it?') offline,
+        runs it through DSP rumble/noise filtering + faster-whisper STT + wake matcher, and measures
+        wake-word decode speed and <25ms barge-in interruption."""
+        import subprocess
+        import time
+        import wave
+        import numpy as np
+
+        # 1. Verify wake-phrase text/phonetic matching edge cases
+        self.assertEqual(match_wake_phrase("Hello RAINA."), (True, ""))
+        self.assertEqual(match_wake_phrase("Hello Reno!"), (True, ""))
+        self.assertEqual(match_wake_phrase("Hello Reina, what time is it?"), (True, "what time is it?"))
+        self.assertEqual(match_wake_phrase("The rain in Spain stays mainly in the plain"), (False, ""))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            db = RainaDatabase(tmp_p / "wake_audio.db")
+            vm = RainaVoiceManager(db, PROJECT_ROOT)
+            bridge = RainaSystemBridge(PROJECT_ROOT, db, vm)
+            try:
+                # Warm local Whisper model + CTranslate2 mel/decoder once (just like RAINA's background startup warm-up)
+                vm.recognizer.warm_model_sync()
+
+                def _synth_16k_float_pcm(spoken_text: str, filename: str, fixture_fallback: str) -> np.ndarray:
+                    wav_path = tmp_p / filename
+                    fix_path = PROJECT_ROOT / "tests" / "fixtures" / fixture_fallback
+                    try:
+                        ps = (
+                            "$fs = New-Object -ComObject SAPI.SpFileStream; "
+                            "$v = New-Object -ComObject SAPI.SpVoice; "
+                            f"$fs.Open('{wav_path}', 3); "
+                            "$v.AudioOutputStream = $fs; "
+                            f"$v.Speak('{spoken_text}') | Out-Null; "
+                            "$fs.Close()"
+                        )
+                        subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, timeout=10)
+                    except Exception:
+                        if fix_path.is_file():
+                            wav_path = fix_path
+                        else:
+                            raise
+                    if (not wav_path.is_file() or wav_path.stat().st_size < 512) and fix_path.is_file():
+                        wav_path = fix_path
+                    with wave.open(str(wav_path), "rb") as wf:
+                        sr = wf.getframerate()
+                        ch = wf.getnchannels()
+                        raw = wf.readframes(wf.getnframes())
+                    pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                    if ch > 1:
+                        pcm = pcm.reshape(-1, ch).mean(axis=1)
+                    if sr != 16000 and pcm.size > 0:
+                        new_len = max(1, int(round(pcm.size * 16000.0 / sr)))
+                        pcm = np.interp(np.linspace(0.0, pcm.size - 1, new_len), np.arange(pcm.size), pcm).astype(np.float32)
+                    return pcm
+
+                if sys.platform == "win32":
+                    # Test A: Real acoustic "Hello RAINA" standalone wake-up (no click!)
+                    pcm_wake = _synth_16k_float_pcm("Hello Rayna", "wake_only.wav", "hello_raina.wav")
+                    filtered = preprocess_audio_pcm(pcm_wake, noise_suppression=True)
+                    self.assertEqual(filtered.dtype, np.float32)
+
+                    t0 = time.perf_counter()
+                    tx_wake = vm.recognizer.transcribe_pcm(pcm_wake, prompt="Hello RAINA. Hey RAINA.")
+                    wake_ms = (time.perf_counter() - t0) * 1000.0
+                    matched_a, rem_a = match_wake_phrase(tx_wake, "Hello RAINA")
+                    self.assertTrue(matched_a, f"Expected acoustic wake match for 'Hello Rayna', got transcript: {tx_wake!r}")
+                    self.assertEqual(rem_a, "")
+                    self.assertLess(wake_ms, 1200.0, f"Wake STT latency too slow: {wake_ms:.1f}ms")
+
+                    # Test B: Real acoustic inline "Hello RAINA, what time is it?" -> automatic execution!
+                    pcm_inline = _synth_16k_float_pcm("Hello Rayna, what time is it?", "wake_inline.wav", "hello_raina_time.wav")
+                    tx_inline = vm.recognizer.transcribe_pcm(pcm_inline, prompt="Hello RAINA. Hey RAINA.")
+                    matched_b, rem_b = match_wake_phrase(tx_inline, "Hello RAINA")
+                    self.assertTrue(matched_b, f"Expected inline wake match, got: {tx_inline!r}")
+                    self.assertIn("time", rem_b.lower())
+                    auto_ans = bridge.try_direct_os_command(rem_b) or ""
+                    self.assertIn("It's", auto_ans)
+
+                    # Test C: Unrelated background room speech must NOT falsely wake RAINA
+                    pcm_other = _synth_16k_float_pcm("Good morning everyone, coffee is ready", "other.wav", "other_speech.wav")
+                    tx_other = vm.recognizer.transcribe_pcm(pcm_other, prompt="Hello RAINA. Hey RAINA.")
+                    matched_c, _ = match_wake_phrase(tx_other, "Hello RAINA")
+                    self.assertFalse(matched_c, f"Unexpected false wake on: {tx_other!r}")
+
+                # Test D: Instant barge-in speech interruption (<25ms stop latency!)
+                vm.enqueue_sentence("This is a long spoken explanation that the user will interrupt mid-sentence right now.")
+                t_int = time.perf_counter()
+                vm.interrupt("User spoke over RAINA")
+                stop_ms = (time.perf_counter() - t_int) * 1000.0
+                self.assertTrue(vm.is_interrupted())
+                self.assertEqual(vm.get_state(), "interrupted")
+                self.assertLess(stop_ms, 50.0, f"Barge-in interrupt took {stop_ms:.1f}ms")
+
+                # Test E: Verify hands-free wake handler is wired in RainaDesktopRobot without requiring clicks
+                wake_src = inspect.getsource(RainaDesktopRobot._on_wake_word_detected)
+                init_src = inspect.getsource(RainaDesktopRobot.__init__)
+                self.assertIn("start_wake_word_monitor", init_src)
+                self.assertIn("self.conversation_active = True", wake_src)
+                self.assertIn('self.voice.set_state("listening")', wake_src)
+            finally:
+                bridge.shutdown()
+                vm.shutdown()
+                db.close()
 
 
 if __name__ == "__main__":

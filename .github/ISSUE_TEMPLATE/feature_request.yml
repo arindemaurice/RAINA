@@ -1,0 +1,17 @@
+name: Feature / Improvement Request
+description: Propose an offline AI, voice, robot avatar, or OS automation improvement for RAINA
+title: "[Enhancement]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Improvement Goal
+      placeholder: Describe the capability and how it keeps RAINA lightweight and 100% offline-first...
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Acceptance Criteria
+      placeholder: How should we test and verify that this feature genuinely works?

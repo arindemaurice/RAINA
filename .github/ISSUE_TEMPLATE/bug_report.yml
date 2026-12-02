@@ -1,0 +1,42 @@
+name: Bug / Problem Report
+description: Report a startup, voice/wake-word, multi-user profile, appearance, or OS action problem in RAINA
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System / Platform
+      options:
+        - Windows 10 / 11 (Setup.exe / Portable)
+        - macOS 13+ (RAINA.app / .dmg)
+        - Linux (.deb / .AppImage / .run)
+        - Android 8.0+ (RAINA-Mobile.apk)
+        - iOS / iPadOS 16+ (.ipa / Standalone WebApp)
+    validations:
+      required: true
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Subsystem Affected
+      options:
+        - Wake Word ("Hello RAINA") & Audio Latency / Barge-In
+        - Multi-User Profiles & Memory Isolation
+        - Local Llama GGUF Engine & Response Styles
+        - Robot Appearance, Walking & Visual States
+        - OS / Hardware / Phone Control Tools
+        - Installer / Packaging / Legacy RYNA Removal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What Happened & Steps to Reproduce
+      placeholder: Describe what you said or clicked and what RAINA did instead...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic Logs (Optional)
+      description: Paste relevant lines from `%LOCALAPPDATA%\Programs\RAINA\database\last_launch.log` or Right-Click Settings -> Activity Log.

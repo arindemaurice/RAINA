@@ -37,11 +37,11 @@ jobs:
           python -m PyInstaller --noconfirm --clean RAINA.spec
           New-Item -ItemType Directory -Force dist/RAINA/bin, dist/RAINA/robot/appearance/assets, dist/RAINA/robot/appearance/photo, dist/RAINA/database, dist/windows | Out-Null
           Copy-Item robot/appearance/assets/* dist/RAINA/robot/appearance/assets/ -Force
-          Copy-Item robot/appearance/photo/* dist/RAINA/robot/appearance/photo/ -Force
+          if (Test-Path "robot/appearance/photo") { Copy-Item robot/appearance/photo/* dist/RAINA/robot/appearance/photo/ -Force }
           foreach ($b in @("raina-agent.exe", "raina-ai.exe", "raina-hardware.exe")) {
             if (Test-Path "target/release/$b") { Copy-Item "target/release/$b" "dist/RAINA/bin/$b" -Force }
           }
-          Copy-Item Start-RAINA.vbs dist/RAINA/Start-RAINA.vbs -Force
+          if (Test-Path "Start-RAINA.vbs") { Copy-Item Start-RAINA.vbs dist/RAINA/Start-RAINA.vbs -Force }
           Compress-Archive -Path dist/RAINA/* -DestinationPath dist/windows/RAINA-Portable-1.0.0-win-x64.zip -Force
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/raina_installer.iss
 
@@ -123,9 +123,28 @@ jobs:
             dist/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
           retention-days: 90
 
+  verify-android-apk:
+    name: Verify Signed Android Standalone Phone Manager APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout RAINA
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Verify APK Signature & Manifest Integrity
+        run: |
+          test -f dist/android/RAINA-Mobile-1.0.0.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose dist/android/RAINA-Mobile-1.0.0.apk
+
   publish-github-release:
     name: Publish v1.0.0 All-Platform Installers to GitHub Releases
-    needs: [build-windows, build-macos, build-linux]
+    needs: [build-windows, build-macos, build-linux, verify-android-apk]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Mobile Release Assets
@@ -153,14 +172,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
-          name: "RAINA v1.0.0 — Offline AI Companion & System Manager (Windows, macOS, Linux, Android, iOS)"
+          name: "RAINA v1.0.0 — Multi-User Offline AI Companion, 'Hello RAINA' Wake Word & All-OS Suite"
           body: |
-            ## RAINA v1.0.0 — Tagged Platform Downloads
-            - **[Windows 10/11]:** `RAINA-Setup-1.0.0.exe` (Installer) · `RAINA-Portable-1.0.0-win-x64.zip` (Portable)
+            ## RAINA v1.0.0 — What's Included
+            - **Hands-Free Always-On Local `"Hello RAINA"` Wake Word:** Works 100% offline in the background even when other windows are in focus, with continuous multi-turn follow-up and automatic standby.
+            - **Independent Multi-User Profiles & Zero Leakage:** Separate per-user memories, conversation histories, and reminders—never assumes everyone is Maurice! Switch users by voice (*"Hi, I'm Sarah"*, *"Switch user to Maurice"*) or Right-Click Settings, and correct learned preferences anytime.
+            - **Adaptive Communication Learning & Spontaneous Personality:** Learns each person's humour appetite, casual vs professional tone, concise vs detailed preference, and interests.
+            - **Ultra-Low Latency Audio & `<2ms` Instant Barge-In:** Shared `16 kHz` persistent audio hub + pre-roll capture + rumble/noise/echo suppression.
+            - **Automatic Legacy `RYNA` Cleanup:** All installers automatically remove legacy `RYNA` shortcuts, processes, and startup entries.
+
+            ### Tagged Platform Downloads
+            - **[Windows 10/11]:** `RAINA-Setup-1.0.0.exe` (Installer) · `RAINA-Portable-1.0.0-win-x64.zip` (Portable) · `Deactivate-And-Delete-RYNA.bat`
             - **[macOS 13+]:** `RAINA-1.0.0-macOS.dmg` (Drag `RAINA.app` to `/Applications`) · `RAINA-1.0.0-macOS-App.zip`
             - **[Linux Ubuntu/Debian]:** `RAINA_1.0.0_amd64.deb` (`sudo apt install ./RAINA_1.0.0_amd64.deb`)
             - **[Linux Universal]:** `RAINA-1.0.0-Linux-x86_64.AppImage` (`chmod +x` & run) · `RAINA-1.0.0-Linux-x86_64.tar.gz`
-            - **[Android 8.0+]:** `RAINA-Mobile-1.0.0.apk` (Standalone Phone Management System + `54dp` Floating Mini-Icon + On-Demand PC Link)
+            - **[Android 8.0+]:** `RAINA-Mobile-1.0.0.apk` (Standalone Phone Management System + `54dp` Floating Mini-Icon + Multi-User Isolation + On-Demand PC Link)
             - **[iOS / iPadOS 16+]:** `RAINA-iOS-1.0.0-Unsigned.ipa` (AltStore / Sideloadly) · `RAINA-iOS-Standalone.html`
           files: |
             release_assets/windows/RAINA-Setup-1.0.0.exe

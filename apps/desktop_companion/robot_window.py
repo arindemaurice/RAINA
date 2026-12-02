@@ -37,7 +37,7 @@ from apps.desktop_companion.mobile_bridge import LocalMobileCompanionServer
 from apps.desktop_companion.runtime_paths import resolve_asset_dir
 from apps.desktop_companion.settings_panel import RainaSettingsMonitorWindow
 from apps.desktop_companion.system_bridge import RainaSystemBridge
-from apps.desktop_companion.voice_engine import RESPONSE_STYLES, RainaVoiceManager
+from apps.desktop_companion.voice_engine import RESPONSE_STYLES, RainaVoiceManager, match_wake_phrase
 
 TRANSPARENT_KEY = "#010203"
 BG_BUBBLE = "#07101f"
@@ -58,7 +58,7 @@ STATE_COLORS: dict[str, str] = {
     "waiting": "#fbbf24",
 }
 
-SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+")
 
 
 def _hex_to_rgb(hx: str) -> tuple[int, int, int]:
@@ -310,15 +310,23 @@ class RainaDesktopRobot:
 
         self._position_bubble()
 
-        # --- 3. System Tray + Mobile Wi-Fi Companion + Async Warm-Up (Voice + Llama Server) ---
+        # --- 3. System Tray + Mobile Wi-Fi Companion + Local "Hello RAINA" Wake-Word + Async Warm-Up ---
         self._start_tray()
         try:
             self.mobile_server.start()
         except Exception:
             pass
         self.voice.warm_up_async()
+        self.voice.start_wake_word_monitor(
+            on_wake=lambda rem: self.root.after(0, lambda r=rem: self._on_wake_word_detected(r))
+        )
         self.bridge.warm_up_llama_async()
-        self.db.record_activity("system", "startup", f"RAINA online locally ({self.robot_format}, Left-Click=Talk, Right-Click=Settings)", "ok")
+        self.db.record_activity(
+            "system",
+            "startup",
+            f"RAINA online locally ({self.robot_format}, WakeWord='{self.db.get_setting('voice.wake_word', 'Hello RAINA')}')",
+            "ok",
+        )
 
         self.root.deiconify()
         try:
@@ -333,10 +341,11 @@ class RainaDesktopRobot:
         self._tick()
 
     def _initial_greeting(self) -> str:
+        ww = str(self.db.get_setting("voice.wake_word", "Hello RAINA") or "Hello RAINA")
         period, _ = time_of_day_weights(datetime.now().hour)
         if period == "NIGHT":
-            return "Resting quietly. Left-click me to talk · Right-click for Settings."
-        return "Left-click me to talk · Right-click for Settings."
+            return f"Resting quietly. Say '{ww}' or left-click me to talk · Right-click for Settings."
+        return f"Say '{ww}' or left-click me to talk · Right-click for Settings."
 
     def _ui_accent_hex(self) -> str:
         for cand in (self.accent_color, self.eyes_color):
@@ -639,7 +648,61 @@ class RainaDesktopRobot:
         except Exception:
             pass
 
-    # --- Natural Immediate Voice Interaction, Barge-In & Continuous Multi-Turn Flow ---
+    # --- Natural Immediate Voice Interaction, Hands-Free Wake Word, Barge-In & Continuous Multi-Turn Flow ---
+    def _on_wake_word_detected(self, remainder: str = "") -> None:
+        """Triggered hands-free when the local wake-word detector hears 'Hello RAINA' (even when unfocused!)."""
+        if not self.running or self.is_listening or self.is_generating:
+            return
+        if self._summon_win is not None:
+            self.show_from_tray()
+        if self.current_action == "sleep":
+            self.current_action = "stand"
+            if self.manual_pose == "sleep":
+                self.manual_pose = None
+
+        self.conversation_active = True
+        self._transient_state = None
+        prof = self.db.get_user_profile()
+        uname = prof["display_name"] if prof["display_name"] != "Guest" else ""
+        self.db.record_activity("voice", "wake_word", f"Hands-free wake ('{remainder[:60] or 'Hello RAINA'}')", "ok")
+
+        # Lift visual avatar & bubble without stealing keyboard focus from the user's active window!
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.bubble.deiconify()
+            self.bubble.lift()
+        except Exception:
+            pass
+
+        clean_rem = remainder.strip()
+        if clean_rem:
+            self.voice.set_state("listening")
+            self._draw_scene()
+            self.handle_user_instruction(clean_rem)
+            return
+
+        # User said "Hello RAINA" -> immediate visual feedback + crisp natural acknowledgment -> start listening!
+        ack_txt = f"Hi {uname}! I'm listening." if uname else "Hi! I'm listening."
+        self.voice.set_state("listening")
+        self.show_bubble(ack_txt, dictation_text="", show_mic_bar=True, duration=18.0)
+        self._draw_scene()
+
+        if not self.quiet_mode and bool(self.db.get_setting("voice.auto_speak", True)):
+            short_spoken = f"Hi {uname}, go ahead." if uname else "Hi, go ahead."
+            queued = self.voice.enqueue_sentence(
+                short_spoken,
+                on_all_done=lambda: self.root.after(
+                    25, lambda: self._start_listening(is_followup=False, include_preroll=0.12)
+                ),
+                override_speed=1.10,
+                override_personality="Natural Conversation",
+            )
+            if not queued:
+                self._start_listening(is_followup=False, include_preroll=0.18)
+        else:
+            self._start_listening(is_followup=False, include_preroll=0.18)
+
     def interrupt_now(self) -> None:
         self.conversation_active = False
         self.bridge.cancel_active_inference()
@@ -647,7 +710,7 @@ class RainaDesktopRobot:
         self.is_generating = False
         self.is_executing = False
         self.set_transient_visual_state("interrupted", duration=1.5)
-        self.show_bubble("Interrupted. Left-click me anytime to redirect.", dictation_text="", duration=5.0)
+        self.show_bubble("Interrupted. Say 'Hello RAINA' or left-click me anytime.", dictation_text="", duration=5.0)
 
     def trigger_voice_interaction(self) -> None:
         """Left-click handler: immediately activates microphone (or interrupts speech to listen right away!)."""
@@ -662,9 +725,9 @@ class RainaDesktopRobot:
             self.bridge.cancel_active_inference()
             self.voice.interrupt("User barge-in redirection")
             self.is_generating = False
-            self.set_transient_visual_state("interrupted", duration=0.45)
+            self.set_transient_visual_state("interrupted", duration=0.35)
             self.conversation_active = True
-            self.root.after(40, lambda: self._start_listening(is_followup=False))
+            self.root.after(25, lambda: self._start_listening(is_followup=False, include_preroll=0.20))
             return
 
         # Clicking while already listening finishes the capture immediately
@@ -672,11 +735,11 @@ class RainaDesktopRobot:
             self.voice.recognizer.stop_recording()
             return
 
-        # Immediate microphone activation (<40ms, zero prerecorded announcement delay!)
+        # Immediate microphone activation (<10ms via warm persistent audio hub!)
         self.conversation_active = True
-        self._start_listening(is_followup=False)
+        self._start_listening(is_followup=False, include_preroll=0.18)
 
-    def _start_listening(self, is_followup: bool = False) -> None:
+    def _start_listening(self, is_followup: bool = False, include_preroll: float = 0.18) -> None:
         if self.is_listening or not self.running:
             return
         stt_ok, detail = self.voice.recognizer.is_available()
@@ -699,20 +762,30 @@ class RainaDesktopRobot:
                     on_partial=lambda p: self.root.after(
                         0, lambda pt=p: self.show_bubble("Listening…", dictation_text=pt, show_mic_bar=True, duration=25.0)
                     ),
-                    initial_wait_seconds=5.0 if is_followup else 7.0,
+                    silence_seconds=0.60,
+                    initial_wait_seconds=4.6 if is_followup else 5.8,
+                    include_preroll_seconds=include_preroll,
                 )
                 self.is_listening = False
                 self.mic_level = 0.0
                 self.voice.set_state("idle")
                 if transcript:
-                    self.db.record_activity("voice", "dictation", f'"{transcript[:90]}"', "ok")
-                    self.root.after(0, lambda t=transcript: self.handle_user_instruction(t))
+                    # If user repeated "Hello RAINA" mid-session without extra text, keep listening naturally!
+                    ww_cfg = str(self.db.get_setting("voice.wake_word", "Hello RAINA") or "Hello RAINA")
+                    is_ww, rem = match_wake_phrase(transcript, ww_cfg)
+                    effective = rem if (is_ww and rem) else transcript
+                    if is_ww and not rem:
+                        self.root.after(20, lambda: self._start_listening(is_followup=False, include_preroll=0.10))
+                        return
+                    self.db.record_activity("voice", "dictation", f'"{effective[:90]}"', "ok")
+                    self.root.after(0, lambda t=effective: self.handle_user_instruction(t))
                 else:
+                    # Conversation naturally ended -> return cleanly to standby wake-word mode!
                     self.conversation_active = False
                     if not is_followup:
-                        self.root.after(0, lambda: self.show_bubble("Didn't catch any speech. Left-click me whenever you want to talk.", dictation_text="", duration=4.5))
+                        self.root.after(0, lambda: self.show_bubble("Standing by—say 'Hello RAINA' or left-click me anytime.", dictation_text="", duration=4.0))
                     else:
-                        self.root.after(0, lambda: self.show_bubble("Ready whenever you need me.", dictation_text="", duration=3.0))
+                        self.root.after(0, lambda: self.show_bubble("Standing by—say 'Hello RAINA' whenever you need me.", dictation_text="", duration=3.0))
             except Exception as exc:
                 self.is_listening = False
                 self.mic_level = 0.0
@@ -895,7 +968,7 @@ class RainaDesktopRobot:
                 and self.conversation_active
                 and bool(self.db.get_setting("voice.continuous_session", True))
             ):
-                self.root.after(260, lambda: self._start_listening(is_followup=True))
+                self.root.after(140, lambda: self._start_listening(is_followup=True, include_preroll=0.12))
 
         def _worker() -> None:
             sent_buf = ""
@@ -969,18 +1042,18 @@ class RainaDesktopRobot:
                 and self.conversation_active
                 and bool(self.db.get_setting("voice.continuous_session", True))
             ):
-                self.root.after(260, lambda: self._start_listening(is_followup=True))
+                self.root.after(140, lambda: self._start_listening(is_followup=True, include_preroll=0.12))
 
         self.voice.enqueue_sentence(text, on_all_done=_done, override_personality=style_name)
 
     def _on_live_voice_barge_in(self) -> None:
-        """Immediate acoustic barge-in: stops speech/inference and listens to the new objective!"""
+        """Immediate acoustic barge-in: stops speech/inference in <15ms and captures interrupting words via pre-roll!"""
         self.bridge.cancel_active_inference()
         self.voice.interrupt("Live voice barge-in")
         self.is_generating = False
         self.conversation_active = True
-        self.set_transient_visual_state("interrupted", duration=0.35)
-        self.root.after(50, lambda: self._start_listening(is_followup=False))
+        self.set_transient_visual_state("interrupted", duration=0.25)
+        self.root.after(20, lambda: self._start_listening(is_followup=False, include_preroll=0.45))
 
     def _dash_and_search_launch(self, app_name: str) -> None:
         tx = float(max(24, min(self.sw - self.win_w - 24, int(self.sw * 0.42 - self.win_w / 2))))
@@ -1250,7 +1323,8 @@ class RainaDesktopRobot:
         state_title = vis_state.upper() if vis_state != "idle" else (
             "WALKING" if is_walking else ("SLEEPING" if is_sleeping else ("SITTING" if is_sitting else "IDLE"))
         )
-        self._state_lbl.config(text=f"{state_title} · {clock_str}", fg=accent)
+        u_disp = self.db.get_user_profile().get("display_name", "Guest")
+        self._state_lbl.config(text=f"{state_title} · {u_disp} · {clock_str}", fg=accent)
 
     def quit_app(self) -> None:
         self.running = False

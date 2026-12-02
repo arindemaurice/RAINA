@@ -136,9 +136,39 @@ class RainaSettingsMonitorWindow:
         self._live_pill.pack(side="right")
         tk.Label(
             self.container,
-            text="RAINA  ·  Left-Click Robot = Talk  ·  Right-Click Robot = Settings  ·  100% Local Llama Engine",
+            text="RAINA  ·  Say 'Hello RAINA' or Left-Click = Talk  ·  Right-Click = Settings  ·  100% Local Offline AI",
             fg=TEXT_MUTED, bg=BG_ROOT, anchor="w", font=("Segoe UI", 7),
         ).pack(fill="x", pady=(0, 7))
+
+        # --- 0. Independent Multi-User Profile & Learned Communication Style ---
+        u_card = self._section("ACTIVE USER PROFILE & ADAPTIVE COMMUNICATION")
+        u_row = tk.Frame(u_card, bg=BG_CARD)
+        u_row.pack(fill="x", pady=(0, 4))
+        tk.Label(u_row, text="Active Person", fg=TEXT_MUTED, bg=BG_CARD, width=13, anchor="w", font=("Segoe UI", 8)).pack(side="left")
+        u_names = [u["display_name"] for u in self.db.list_user_profiles()] or ["Guest"]
+        cur_u_name = self.db.get_user_profile().get("display_name", "Guest")
+        if cur_u_name not in u_names:
+            u_names.insert(0, cur_u_name)
+        self._user_var = tk.StringVar(value=cur_u_name)
+        self._user_cb = ttk.Combobox(u_row, textvariable=self._user_var, values=u_names, state="readonly", width=15, style="Raina.TCombobox", font=("Segoe UI", 8))
+        self._user_cb.pack(side="left", padx=(0, 5))
+        self._user_cb.bind("<<ComboboxSelected>>", self._on_switch_user_profile)
+
+        for u_lbl, u_fn in (
+            ("➕ New User", self._create_new_user_dialog),
+            ("✏ Correct Info", self._correct_user_info_dialog),
+            ("🗑 Remove", self._remove_user_dialog),
+        ):
+            tk.Button(
+                u_row, text=u_lbl, command=u_fn, bg=BG_INPUT, fg=CYAN_SOFT,
+                relief="flat", padx=5, pady=2, font=("Segoe UI", 7, "bold"), cursor="hand2"
+            ).pack(side="left", padx=1)
+
+        self._user_traits_var = tk.StringVar(value="")
+        tk.Label(
+            u_card, textvariable=self._user_traits_var, fg=TEXT_MUTED, bg=BG_CARD,
+            wraplength=490, justify="left", anchor="w", font=("Segoe UI", 7)
+        ).pack(fill="x")
 
         # --- Quick Text Prompt / Diagnostic Bar ---
         ask_card = self._section("ASK RAINA OR RUN LOCAL COMMAND")
@@ -307,20 +337,36 @@ class RainaSettingsMonitorWindow:
         self._vol_scale.set(cur_vol)
         self._vol_scale.pack(side="left", fill="x", expand=True, padx=4)
 
-        # Wake-Word & Continuous Multi-Turn Session
+        # Wake-Word, Hands-Free Background Detection, Noise Suppression & Continuous Multi-Turn Session
         wk_row = tk.Frame(vbox, bg=BG_CARD)
         wk_row.pack(fill="x", pady=(3, 1))
-        tk.Label(wk_row, text="Wake Word", fg=TEXT_MUTED, bg=BG_CARD, width=14, anchor="w", font=("Segoe UI", 8)).pack(side="left")
+        tk.Label(wk_row, text="Wake Phrase", fg=TEXT_MUTED, bg=BG_CARD, width=14, anchor="w", font=("Segoe UI", 8)).pack(side="left")
         self._wake_entry = tk.Entry(wk_row, bg=BG_INPUT, fg=TEXT_MAIN, insertbackground=CYAN, relief="flat", width=16, font=("Segoe UI", 8))
         self._wake_entry.pack(side="left", ipady=2, padx=(0, 8))
-        self._wake_entry.insert(0, str(s.get("voice.wake_word", "Hey RAINA")))
-        self._wake_entry.bind("<FocusOut>", lambda _e: self.db.set_setting("voice.wake_word", self._wake_entry.get().strip() or "Hey RAINA"))
+        self._wake_entry.insert(0, str(s.get("voice.wake_word", "Hello RAINA")))
+        self._wake_entry.bind("<FocusOut>", lambda _e: self.db.set_setting("voice.wake_word", self._wake_entry.get().strip() or "Hello RAINA"))
 
+        self._var_wake_en = tk.BooleanVar(value=bool(s.get("voice.wake_word_enabled", True)))
+        tk.Checkbutton(
+            wk_row, text="Always-On Local Wake Word", variable=self._var_wake_en,
+            command=lambda: self.db.set_setting("voice.wake_word_enabled", bool(self._var_wake_en.get())),
+            bg=BG_CARD, fg=GREEN, selectcolor=BG_INPUT, activebackground=BG_CARD, font=("Segoe UI", 8, "bold"), cursor="hand2"
+        ).pack(side="left")
+
+        wk_row2 = tk.Frame(vbox, bg=BG_CARD)
+        wk_row2.pack(fill="x", pady=(1, 1))
         self._var_cont = tk.BooleanVar(value=bool(s.get("voice.continuous_session", True)))
         tk.Checkbutton(
-            wk_row, text="Continuous Follow-Up Listening", variable=self._var_cont,
+            wk_row2, text="Continuous Follow-Up Conversation", variable=self._var_cont,
             command=self._toggle_continuous, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_INPUT,
             activebackground=BG_CARD, font=("Segoe UI", 8), cursor="hand2"
+        ).pack(side="left", padx=(0, 10))
+
+        self._var_ns = tk.BooleanVar(value=bool(s.get("voice.noise_suppression", True)))
+        tk.Checkbutton(
+            wk_row2, text="Noise & Echo Suppression", variable=self._var_ns,
+            command=lambda: self.db.set_setting("voice.noise_suppression", bool(self._var_ns.get())),
+            bg=BG_CARD, fg=CYAN_SOFT, selectcolor=BG_INPUT, activebackground=BG_CARD, font=("Segoe UI", 8), cursor="hand2"
         ).pack(side="left")
 
         # --- 3. AI Engine Configuration & Local Model Management ---
@@ -598,6 +644,55 @@ class RainaSettingsMonitorWindow:
             ).pack(side="left", expand=True, fill="x", padx=2)
 
     # --- Handlers ---
+    def _on_switch_user_profile(self, _e: Any = None) -> None:
+        chosen_name = self._user_var.get().strip()
+        prof = self.db.switch_or_create_user(chosen_name)
+        self._refresh_memory_list()
+        self._refresh_live(schedule_next=False)
+        self.robot.show_bubble(f"Switched active user to {prof['display_name']} (isolated memories & style loaded).", duration=5.0)
+
+    def _create_new_user_dialog(self) -> None:
+        name = simpledialog.askstring(
+            "New or Different User",
+            "Enter the person's name (memories, chat history, and communication habits stay strictly separate):",
+            parent=self.win,
+        )
+        if name and name.strip():
+            prof = self.db.switch_or_create_user(name.strip())
+            u_names = [u["display_name"] for u in self.db.list_user_profiles()]
+            self._user_cb.configure(values=u_names)
+            self._user_var.set(prof["display_name"])
+            self._refresh_memory_list()
+            self._refresh_live(schedule_next=False)
+            self.robot.show_bubble(f"Active user is now {prof['display_name']}.", duration=5.0)
+
+    def _correct_user_info_dialog(self) -> None:
+        u_disp = self.db.get_user_profile().get("display_name", "Guest")
+        corr = simpledialog.askstring(
+            f"Correct Learned Info ({u_disp})",
+            "Tell RAINA what to update or forget (e.g. 'Keep answers short', 'Forget that I like Java', 'I love humour'):",
+            parent=self.win,
+        )
+        if corr and corr.strip():
+            res = self.db.correct_learned_info(corr.strip())
+            self._refresh_memory_list()
+            self._refresh_live(schedule_next=False)
+            self.robot.show_bubble(res, duration=6.0)
+
+    def _remove_user_dialog(self) -> None:
+        prof = self.db.get_user_profile()
+        if prof["user_id"] == "default":
+            messagebox.showinfo("Guest Profile", "The default Guest slot cannot be deleted.", parent=self.win)
+            return
+        if messagebox.askyesno("Remove User Profile", f"Delete {prof['display_name']}'s isolated profile, memories, and history?", parent=self.win):
+            self.db.delete_user_profile(prof["user_id"])
+            u_names = [u["display_name"] for u in self.db.list_user_profiles()]
+            self._user_cb.configure(values=u_names)
+            self._user_var.set("Guest")
+            self._refresh_memory_list()
+            self._refresh_live(schedule_next=False)
+            self.robot.show_bubble(f"Removed profile {prof['display_name']}.", duration=4.5)
+
     def _send_typed_prompt(self) -> None:
         txt = self._ask_entry.get().strip()
         if txt:
@@ -926,12 +1021,25 @@ class RainaSettingsMonitorWindow:
 
             stt_ok, _ = self.voice.recognizer.is_available()
             v_short = self._voice_var.get().replace("Microsoft ", "").replace(" Desktop", "")
-            self._mon_vars["voice"].set(f"{v_short} | Mic: {'READY' if stt_ok else 'OFF'}")
+            ww_on = "Wake: ON" if bool(self.db.get_setting("voice.wake_word_enabled", True)) else "Wake: OFF"
+            self._mon_vars["voice"].set(f"{v_short} | Mic: {'READY' if stt_ok else 'OFF'} | {ww_on}")
             self._mon_vars["battery"].set(f"{tel['battery']}  ·  {self.robot.mobile_server.url()}")
+
+            uprof = self.db.get_user_profile()
+            if self._user_var.get() != uprof["display_name"]:
+                u_names = [u["display_name"] for u in self.db.list_user_profiles()]
+                self._user_cb.configure(values=u_names)
+                self._user_var.set(uprof["display_name"])
+                self._refresh_memory_list()
+            hum_s = "Playful/Witty" if uprof["humour_score"] >= 0.62 else ("Serious" if uprof["humour_score"] <= 0.30 else "Warm/Expressive")
+            frm_s = "Casual" if uprof["formality_score"] <= 0.35 else ("Professional" if uprof["formality_score"] >= 0.68 else "Balanced")
+            vrb_s = "Concise" if uprof["verbosity_score"] <= 0.35 else ("Detailed" if uprof["verbosity_score"] >= 0.68 else "Adaptive")
+            int_s = f" · Interests: {', '.join(uprof['interests'][:3])}" if uprof.get("interests") else ""
+            self._user_traits_var.set(f"Learned Style for {uprof['display_name']}: {frm_s} · {vrb_s} · {hum_s}{int_s}")
 
             st_db = self.db.stats()
             self._mon_vars["stats"].set(
-                f"{st_db['memories']} saved memories · {st_db['messages']} turns · {st_db['notes']} timers"
+                f"{uprof['display_name']}: {st_db['memories']} memories · {st_db['messages']} turns · {st_db['profiles']} user profile(s)"
             )
 
             logs = self.db.list_activity(limit=8)

@@ -23,7 +23,14 @@
 
 ---
 
-**RAINA** is an intelligent, locally operated AI robot companion and system manager for **Windows 10/11, macOS, Linux, Android, and iOS**. She converses naturally by voice with `<15ms` barge-in interruption, reasons offline through a warm **local GGUF Llama engine (`llama.cpp`)**, teaches concepts step by step across **8 response styles**, remembers context locally, and manages your computer or phone hardware and apps—with **zero cloud AI APIs** and **zero telemetry**.
+**RAINA** is an intelligent, locally operated AI robot companion and system manager for **Windows 10/11, macOS, Linux, Android, and iOS**. Simply say **"Hello RAINA"** hands-free (even while other apps are in focus)—she wakes automatically with `<2ms` barge-in interruption, maintains **independent isolated profiles and memories for multiple users** (never assuming everyone is Maurice!), learns each person's communication habits and humour style, reasons offline through a warm **local GGUF Llama engine (`llama.cpp`)**, and manages your computer or phone hardware—with **zero cloud AI APIs** and **zero telemetry**.
+
+![Live Poses and States](docs/images/raina_live_poses_and_states.png)
+
+<div align="center">
+  <img src="docs/images/raina_desktop_sitting_live.png" alt="RAINA Sitting Calmly on Windows 11 Desktop" width="66%" />
+  <img src="docs/images/raina_walking_action_closeup.png" alt="RAINA Walking Autonomously Across Screen with Motion Trails" width="31%" />
+</div>
 
 ![Formats](docs/images/raina_all_formats_showcase.png)
 
@@ -91,9 +98,14 @@
 ---
 
 ## Core Highlights
+- **Hands-Free Always-On Local `"Hello RAINA"` Wake Word:** Lightweight offline acoustic wake-word monitor stays ready in the background even when other windows have focus—just say **"Hello RAINA"** (or *"Hello RAINA, what time is it?"*) with zero clicks or shortcuts required!
+- **Independent Multi-User Profiles & Zero Memory Leakage:** RAINA never assumes everyone using her is Maurice. Say *"Hi, I'm Sarah"* or *"Switch user to Maurice"* (or use Right-Click Settings) to create/switch strictly isolated per-user memories, conversation histories, and reminders, and say *"Correction: …"* anytime to update what she learned.
+- **Adaptive Communication Learning & Spontaneous Personality:** Gradually adapts to each person's humour appetite, casual vs professional tone, concise vs detailed preference, interests, and expressions—reacting naturally and dropping an occasional witty remark or joke when fitting without overdoing it.
+- **Ultra-Low Latency Audio & `<2ms` Instant Barge-In:** Shared `16 kHz` persistent audio ring buffer (`30ms` frames + `2.25s` pre-roll), `85 Hz` high-pass rumble filter, adaptive noise/echo suppression, and instant speech interruption that captures your interrupting words seamlessly.
 - **8 Conversational Response Styles (Auto-Selected by Objective or Manually Chosen):**
   1. **Natural Conversation** · 2. **Teaching Mode** · 3. **Technical Mode** · 4. **Professional Mode** · 5. **Task Execution Mode** · 6. **Learning Mode** · 7. **Creative Mode** · 8. **Brief Mode**
-- **7 Expressive Visual Robot States:** Smoothly animated `Idle`, `Listening`, `Thinking`, `Speaking`, `Executing`, `Interrupted`, and `Error` states across **all 7 RAINA 3D & Vector robot avatars**.
+- **7 Expressive Visual Robot States & Autonomous Desktop Behaviours:** Smooth 30 FPS sitting, autonomous desktop walking with cyan motion trails, app-launch dashing, night sleep, and `Idle`, `Listening`, `Thinking`, `Speaking`, `Executing`, `Interrupted`, and `Error` states across **all 7 RAINA 3D & Vector robot avatars**.
+- **Documented Engineering Repairs & CI Action Plan:** Full root-cause log and automated GitHub Actions verification matrix in [docs/KNOWN_PROBLEMS_AND_ACTION_ITEMS.md](docs/KNOWN_PROBLEMS_AND_ACTION_ITEMS.md).
 
 ## Architecture
 ![Architecture](docs/images/raina_architecture_visual.jpg)

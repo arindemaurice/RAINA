@@ -13,6 +13,7 @@ database/backups/
 database/quarantine/
 models/installed/*.gguf
 models/faster-whisper*/
+models/voices/faster-whisper*/
 models/voices/*.onnx
 installer/target/
 installer/payload/
@@ -20,3 +21,4 @@ security/android/*.jks
 __pycache__/
 *.pyc
 .env
+scratch/

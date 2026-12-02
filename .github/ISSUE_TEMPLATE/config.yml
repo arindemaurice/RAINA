@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: RAINA Multi-Page Wiki & Setup Guide
+    url: https://github.com/arindemaurice/RAINA/wiki
+    about: Browse installation guides, architecture, robot customization, and voice troubleshooting.
+  - name: Platform Releases (Windows, macOS, Linux, Android, iOS)
+    url: https://github.com/arindemaurice/RAINA/releases
+    about: Download verified installers for all supported operating systems.

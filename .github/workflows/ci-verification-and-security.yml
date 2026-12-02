@@ -1,0 +1,42 @@
+name: CI Verification, Multi-User, Wake-Word & Offline Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  rust-security-and-workspace:
+    name: Rust Workspace & Stage 9 Zero-Cloud Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout RAINA
+        uses: actions/checkout@v4
+
+      - name: Run Rust Stage 9 Acceptance & Zero-Cloud Audit
+        run: cargo test --test stage9_acceptance_suite --verbose
+
+      - name: Run Full Rust Workspace Tests
+        run: cargo test --workspace
+
+  python-desktop-verification:
+    name: Python Multi-User, Wake-Word & Tcl/Tk Runtime Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout RAINA
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13 (with Tcl/Tk)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Desktop Companion Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install Pillow sounddevice numpy mss pystray faster-whisper
+
+      - name: Run Python Acceptance Suite (Tests 01-14)
+        run: python -m unittest discover -s tests -v
