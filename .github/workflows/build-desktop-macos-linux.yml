@@ -173,3 +173,4 @@ jobs:
             release_assets/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
             dist/android/RAINA-Mobile-1.0.0.apk
             dist/ios/RAINA-iOS-Standalone.html
+            dist/windows/Deactivate-And-Delete-RYNA.bat

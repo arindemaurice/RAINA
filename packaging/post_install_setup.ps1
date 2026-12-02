@@ -6,6 +6,21 @@ param(
 
 $ErrorActionPreference = "SilentlyContinue"
 
+# Automatically deactivate and clean up any legacy out-of-production RYNA installation on upgrade
+Get-Process -Name "RYNA" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+foreach ($legacyItem in @(
+    (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\RYNA.vbs"),
+    (Join-Path $env:USERPROFILE "Desktop\RYNA.lnk"),
+    (Join-Path $env:USERPROFILE "OneDrive\Desktop\RYNA.lnk"),
+    (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\RYNA"),
+    (Join-Path $env:LOCALAPPDATA "RYNA"),
+    (Join-Path $env:APPDATA "RYNA")
+)) {
+    if (Test-Path -LiteralPath $legacyItem) {
+        Remove-Item -LiteralPath $legacyItem -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($TrustCert) {
     $cer = Join-Path $InstallDir "certs\ArindeMaurice-CodeSign.cer"
     if (Test-Path $cer) {

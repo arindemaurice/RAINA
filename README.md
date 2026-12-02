@@ -42,6 +42,8 @@
 ---
 
 ### 1. `Windows 10 / 11` — Desktop Robot & Computer Manager
+> **Previously installed legacy `RYNA`?** Download and double-click [**Deactivate-And-Delete-RYNA.bat**](https://github.com/arindemaurice/RAINA/raw/main/dist/windows/Deactivate-And-Delete-RYNA.bat) (or run `powershell -ExecutionPolicy Bypass -File scripts\migration\Deactivate-And-Delete-RYNA.ps1`) to stop RYNA, remove its Startup launcher, shortcuts, and registry entries, and wipe all legacy RYNA storage before testing RAINA! *(Note: `RAINA-Setup-1.0.0.exe` also cleans up legacy RYNA automatically during installation.)*
+
 1. Download [**RAINA-Setup-1.0.0.exe**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe) (or extract [**RAINA-Portable-1.0.0-win-x64.zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Portable-1.0.0-win-x64.zip)).
 2. Double-click `RAINA-Setup-1.0.0.exe` (no admin rights or external Python/Tcl installation needed — installs into `%LOCALAPPDATA%\Programs\RAINA` and creates your Desktop & Start Menu shortcuts).
 3. **Controls:** **Left-click RAINA** to start speaking immediately (supports continuous follow-up & instant barge-in); **Right-click RAINA** to open Settings & System Control.

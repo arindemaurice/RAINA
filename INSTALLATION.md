@@ -11,6 +11,16 @@
 
 ---
 
+## Upgrading from Out-of-Production `RYNA` (One-Click Deactivation & Total Deletion)
+
+If a tester or user previously installed **RYNA**, send them [**Deactivate-And-Delete-RYNA.bat**](https://github.com/arindemaurice/RAINA/raw/main/dist/windows/Deactivate-And-Delete-RYNA.bat) alongside **RAINA**:
+- **Windows (Double-Click `.bat`):** Download & double-click [`dist/windows/Deactivate-And-Delete-RYNA.bat`](dist/windows/Deactivate-And-Delete-RYNA.bat) (stops `RYNA.exe`, removes `Startup\RYNA.vbs`, Desktop/Start Menu shortcuts, Registry keys, and deletes `%LOCALAPPDATA%\RYNA` storage while leaving RAINA 100% intact).
+- **Windows (PowerShell):** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\migration\Deactivate-And-Delete-RYNA.ps1`
+- **macOS / Linux:** `bash scripts/migration/deactivate-and-delete-ryna.sh`
+- **Android:** Uninstall the old `RYNA` app from Android Settings → Apps, then install `RAINA-Mobile-1.0.0.apk`.
+
+---
+
 ## 1. `[Windows 10 / 11]` — Standalone Installer & Portable Zip
 
 - **Installer:** [RAINA-Setup-1.0.0.exe](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe)
