@@ -46,7 +46,7 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/raina_installer.iss
 
       - name: Upload Windows Release Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RAINA-Windows-Desktop
           path: |
@@ -81,7 +81,7 @@ jobs:
           zip -r9 RAINA-iOS-1.0.0-Unsigned.ipa Payload
 
       - name: Upload macOS & iOS Release Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RAINA-Apple-Suite
           path: |
@@ -114,7 +114,7 @@ jobs:
           ./scripts/build-linux.sh
 
       - name: Upload Linux Release Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RAINA-Linux-Desktop
           path: |
