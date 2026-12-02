@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout RAINA
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run Rust Stage 9 Acceptance & Zero-Cloud Audit
         run: cargo test --test stage9_acceptance_suite --verbose
@@ -26,7 +26,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout RAINA
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.13 (with Tcl/Tk)
         uses: actions/setup-python@v5
