@@ -61,10 +61,21 @@ Version: 1.0.0
 Section: utils
 Priority: optional
 Architecture: amd64
+Replaces: ryna
+Conflicts: ryna
 Maintainer: Arinde Maurice <arindemaurice@users.noreply.github.com>
 Description: RAINA — Offline Desktop AI Robot Companion & Local Computer Agent
  Intelligent offline voice-interactive desktop robot powered locally by llama.cpp and Rust.
 EOF
+
+cat > "${DEB_ROOT}/DEBIAN/preinst" <<'EOF'
+#!/bin/sh
+set -e
+pkill -f RYNA 2>/dev/null || true
+rm -rf /opt/RYNA /usr/bin/ryna /usr/share/applications/ryna.desktop 2>/dev/null || true
+exit 0
+EOF
+chmod 0755 "${DEB_ROOT}/DEBIAN/preinst"
 
 dpkg-deb --build --root-owner-group "${DEB_ROOT}" dist/linux/RAINA_1.0.0_amd64.deb
 

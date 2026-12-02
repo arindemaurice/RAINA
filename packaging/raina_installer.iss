@@ -47,13 +47,32 @@ Source: "..\dist\RAINA\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "..\packaging\post_install_setup.ps1"; DestDir: "{app}\packaging"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{userappdata}\Microsoft\Windows\Start Menu\Programs\Startup\RYNA.vbs"
+Type: files; Name: "{userappdata}\Microsoft\Windows\Start Menu\Programs\Startup\Start-RYNA.vbs"
+Type: files; Name: "{autodesktop}\RYNA.lnk"
+Type: filesandordirs; Name: "{userappdata}\Microsoft\Windows\Start Menu\Programs\RYNA"
+Type: filesandordirs; Name: "{localappdata}\RYNA"
+Type: filesandordirs; Name: "{localappdata}\Programs\RYNA"
+Type: filesandordirs; Name: "{userappdata}\RYNA"
+
 [Icons]
 Name: "{group}\RAINA"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "RAINA Local Autonomous AI Robot by Arinde Maurice"
 Name: "{group}\Uninstall RAINA"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\RAINA"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "RAINA Local Autonomous AI Robot by Arinde Maurice"; Tasks: desktopicon
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"" -TrustCert -EnableAutostart"; StatusMsg: "Configuring RAINA certificate and Windows startup..."; Tasks: autostart trustcert; Flags: runascurrentuser
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"" -EnableAutostart"; StatusMsg: "Configuring RAINA Windows startup..."; Tasks: autostart and not trustcert; Flags: runascurrentuser
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"" -TrustCert"; StatusMsg: "Installing Arinde Maurice publisher certificate..."; Tasks: trustcert and not autostart; Flags: runascurrentuser
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"" -TrustCert -EnableAutostart"; StatusMsg: "Removing legacy RYNA and configuring RAINA..."; Tasks: autostart trustcert; Flags: runascurrentuser runhidden
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"" -EnableAutostart"; StatusMsg: "Removing legacy RYNA and configuring RAINA startup..."; Tasks: autostart and not trustcert; Flags: runascurrentuser runhidden
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"" -TrustCert"; StatusMsg: "Removing legacy RYNA and installing publisher certificate..."; Tasks: trustcert and not autostart; Flags: runascurrentuser runhidden
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\packaging\post_install_setup.ps1"" -InstallDir ""{app}"""; StatusMsg: "Removing legacy RYNA installation..."; Tasks: not autostart and not trustcert; Flags: runascurrentuser runhidden
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch RAINA now"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function InitializeSetup(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM RYNA.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := True;
+end;

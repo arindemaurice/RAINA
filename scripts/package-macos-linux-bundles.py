@@ -338,6 +338,10 @@ exit 1
     install_cmd = """#!/usr/bin/env bash
 set -e
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+echo "==> Deactivating & removing any legacy out-of-production RYNA installation..."
+pkill -f "RYNA" 2>/dev/null || true
+rm -rf "/Applications/RYNA.app" "$HOME/Applications/RYNA.app" "$HOME/Library/Application Support/RYNA" "$HOME/Library/LaunchAgents/com.arindemaurice.ryna.plist" 2>/dev/null || true
+
 if [ ! -d "$SRC_DIR/RAINA.app" ] && [ -f "$SRC_DIR/RAINA-1.0.0-macOS-Universal.zip" ]; then
     unzip -q -o "$SRC_DIR/RAINA-1.0.0-macOS-Universal.zip" -d "$SRC_DIR"
 fi
@@ -504,8 +508,10 @@ set -e
 INSTALL_DIR="${RAINA_INSTALL_DIR:-$HOME/.local/share/RAINA-App}"
 echo "========================================================"
 echo "  RAINA 1.0.0 — Standalone Linux Desktop Installer"
-echo "  Author: Arinde Maurice"
+echo "  Author: Arinde Maurice (Auto-Replaces Legacy RYNA)"
 echo "========================================================"
+pkill -f "RYNA" 2>/dev/null || true
+rm -rf "$HOME/.local/share/RYNA" "$HOME/.local/share/RYNA-App" "$HOME/.config/autostart/ryna.desktop" "$HOME/.local/share/applications/ryna.desktop" "$HOME/.local/bin/ryna" 2>/dev/null || true
 mkdir -p "$INSTALL_DIR"
 ARCHIVE_LINE="$(awk '/^__RAINA_ARCHIVE_BELOW__/ {print NR + 1; exit 0; }' "$0")"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xzf - --strip-components=1 -C "$INSTALL_DIR"
@@ -572,17 +578,21 @@ __RAINA_ARCHIVE_BELOW__
         "Section: utils\n"
         "Priority: optional\n"
         "Architecture: amd64\n"
+        "Replaces: ryna\n"
+        "Conflicts: ryna\n"
         f"Installed-Size: {max(64, installed_bytes // 1024)}\n"
         "Recommends: python3, python3-tk, python3-pil, python3-pil.imagetk, python3-venv, espeak-ng\n"
         "Maintainer: Arinde Maurice <arindemaurice@users.noreply.github.com>\n"
         "Description: RAINA — Offline Desktop AI Robot Companion & Computer Agent\n"
         " Voice-interactive local desktop AI robot with 8 response styles, offline\n"
-        " memory, system diagnostics, and automatic shared-Wi-Fi mobile sync.\n"
+        " memory, system diagnostics, and automatic legacy RYNA replacement.\n"
     ).encode("utf-8")
+    preinst = b"#!/bin/sh\nset -e\npkill -f RYNA 2>/dev/null || true\nrm -rf /opt/RYNA /usr/bin/ryna /usr/share/applications/ryna.desktop 2>/dev/null || true\nexit 0\n"
     postinst = b"#!/bin/sh\nset -e\nchmod +x /opt/RAINA/raina /usr/bin/raina || true\nexit 0\n"
     with tarfile.open(fileobj=ctrl_buf, mode="w:gz") as ctf:
         _tar_add_dir(ctf, ".", 0o755)
         _tar_add_bytes(ctf, "./control", ctrl_txt, 0o644)
+        _tar_add_bytes(ctf, "./preinst", preinst, 0o755)
         _tar_add_bytes(ctf, "./postinst", postinst, 0o755)
 
     deb_out = LINUX_DIST / "RAINA_1.0.0_amd64.deb"

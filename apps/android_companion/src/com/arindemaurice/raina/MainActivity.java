@@ -155,8 +155,44 @@ public class MainActivity extends Activity {
         loadAppearance();
         refreshSwitcherStrip();
         startPhoneTelemetryTicker();
+        autoRemoveLegacyRynaIfInstalled();
         if (getIntent() != null && getIntent().getBooleanExtra("auto_listen", false)) {
             ui.postDelayed(this::listen, 350);
+        }
+    }
+
+    /** Automatically detects any legacy out-of-production RYNA Android app and triggers removal so RAINA replaces it cleanly. */
+    void autoRemoveLegacyRynaIfInstalled() {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            String[] knownLegacyPkgs = {"com.arindemaurice.ryna", "com.ryna.assistant", "com.ryna.mobile", "com.example.ryna"};
+            for (String lpkg : knownLegacyPkgs) {
+                try {
+                    pm.getPackageInfo(lpkg, 0);
+                    promptUninstallLegacyRyna(lpkg);
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+            for (PhoneSystemManager.AppEntry app : phoneMgr.listLaunchableApps("")) {
+                String lbl = app.label == null ? "" : app.label.trim();
+                String pkg = app.packageName == null ? "" : app.packageName.toLowerCase(Locale.ROOT);
+                if (!getPackageName().equals(app.packageName)
+                        && (lbl.equalsIgnoreCase("RYNA") || pkg.endsWith(".ryna") || pkg.contains(".ryna."))) {
+                    promptUninstallLegacyRyna(app.packageName);
+                    return;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    void promptUninstallLegacyRyna(final String legacyPkg) {
+        Toast.makeText(this, "Legacy RYNA detected — removing RYNA so RAINA replaces it cleanly.", Toast.LENGTH_LONG).show();
+        try {
+            Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + legacyPkg));
+            startActivity(del);
+        } catch (Exception ignored) {
         }
     }
 

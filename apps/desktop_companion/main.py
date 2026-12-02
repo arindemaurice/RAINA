@@ -32,7 +32,66 @@ from apps.desktop_companion.runtime_paths import RUNTIME_ROOT, SingleInstanceGua
 _TCLTK_ENV = ensure_tcltk_runtime()
 
 
+def _purge_legacy_ryna() -> None:
+    """Automatically deactivates and removes any out-of-production RYNA installation on Windows, macOS, or Linux."""
+    import shutil
+    import subprocess
+
+    home = Path.home()
+    try:
+        if sys.platform == "win32":
+            local_ad = Path(os.environ.get("LOCALAPPDATA") or (home / "AppData" / "Local"))
+            roam_ad = Path(os.environ.get("APPDATA") or (home / "AppData" / "Roaming"))
+            startup_vbs = roam_ad / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "RYNA.vbs"
+            ryna_dir = local_ad / "RYNA"
+            if startup_vbs.exists() or ryna_dir.exists():
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", "RYNA.exe", "/T"],
+                    capture_output=True,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                for f in (
+                    startup_vbs,
+                    roam_ad / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Start-RYNA.vbs",
+                    home / "Desktop" / "RYNA.lnk",
+                    home / "OneDrive" / "Desktop" / "RYNA.lnk",
+                ):
+                    f.unlink(missing_ok=True)
+                for d in (
+                    ryna_dir,
+                    local_ad / "Programs" / "RYNA",
+                    roam_ad / "RYNA",
+                    roam_ad / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "RYNA",
+                ):
+                    if d.exists():
+                        shutil.rmtree(d, ignore_errors=True)
+        elif sys.platform == "darwin":
+            for d in (
+                Path("/Applications/RYNA.app"),
+                home / "Applications" / "RYNA.app",
+                home / "Library" / "Application Support" / "RYNA",
+            ):
+                if d.exists():
+                    subprocess.run(["pkill", "-f", "RYNA"], capture_output=True)
+                    shutil.rmtree(d, ignore_errors=True)
+            (home / "Library" / "LaunchAgents" / "com.arindemaurice.ryna.plist").unlink(missing_ok=True)
+        else:
+            for d in (Path("/opt/RYNA"), home / ".local" / "share" / "RYNA"):
+                if d.exists():
+                    subprocess.run(["pkill", "-f", "RYNA"], capture_output=True)
+                    shutil.rmtree(d, ignore_errors=True)
+            for f in (
+                home / ".config" / "autostart" / "ryna.desktop",
+                home / ".local" / "share" / "applications" / "ryna.desktop",
+                home / ".local" / "bin" / "ryna",
+            ):
+                f.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
 def main() -> None:
+    _purge_legacy_ryna()
     guard = SingleInstanceGuard("RAINA_SINGLE_INSTANCE_V2")
     if not guard.acquire():
         return
