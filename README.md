@@ -88,7 +88,7 @@
    - **Phone Tools:** **📱 Apps Manager** (search, launch, or open App Info/Uninstall for any phone app), **🧹 Clean RAM/Cache**, **📂 Phone Files** (Downloads, Documents, Pictures), **🔊 Phone Audio** (Media/Ring/Alarm sliders), **🧠 Local Memories**, plus one-tap **Wi-Fi, Bluetooth, Display, Battery Saver, Storage, and Alarms** panels.
 3. **Smaller Floating Mini-Icon Over Other Phone Apps (`◉ Mini`):**
    - Tap **`◉ Mini`** in the top header (grant *"Display over other apps"* once) to shrink RAINA into a **small `54dp` draggable floating icon** over any app on your phone. Tap the floating icon anytime to talk; long-press to dismiss.
-4. **Connect to PC at Your Own Time (`🖥` Small Header Icon):**
+4. **Connect to PC at Your Own Time (`🖥`  Small Header Icon):**
    - RAINA stays in Phone-Only mode until **you** tap the small **`🖥`** icon in the top-right header while sharing Wi-Fi with your PC—linking/disconnecting cleanly on demand!
 
 ### 5. `iOS / iPadOS 16+` — Standalone Offline iPhone App
