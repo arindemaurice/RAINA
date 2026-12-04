@@ -45,7 +45,7 @@ jobs:
           zip -r9 RAINA-iOS-1.0.0-Unsigned.ipa Payload
 
       - name: Upload RAINA iOS IPA Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: RAINA-iOS-1.0.0-Unsigned-IPA
           path: apps/ios_companion/RAINA-iOS-1.0.0-Unsigned.ipa
