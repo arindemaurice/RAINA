@@ -12,14 +12,16 @@
 
 > **Pure Standalone Strategy:** Right now **Windows, macOS, Linux, Android, and iOS** all operate as **100% independent standalones**. Joining/intersecting devices together is planned for a future release.
 
+[![Windows One-EXE](https://img.shields.io/badge/Windows_10%2F11-One--EXE_(1.1.0)-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64.exe)
 [![Android](https://img.shields.io/badge/Android_8.0%2B-RAINA--Mobile--1.1.0.apk-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Mobile-1.1.0.apk)
-[![iOS](https://img.shields.io/badge/iOS_16%2B-RAINA--iOS--1.1.0.ipa_%2F_WebApp-5856D6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-iOS-1.1.0-Unsigned.ipa)
-[![macOS](https://img.shields.io/badge/macOS_13%2B-RAINA--macOS-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-macOS.dmg)
-[![Windows 10/11](https://img.shields.io/badge/Windows_10%2F11-RAINA--Setup-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe)
-[![Linux .deb](https://img.shields.io/badge/Linux_(Ubuntu%2FDebian)-RAINA_amd64.deb-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA_1.0.0_amd64.deb)
-[![Linux AppImage](https://img.shields.io/badge/Linux_(Universal)-RAINA--x86__64.AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-Linux-x86_64.AppImage)
+[![iOS](https://img.shields.io/badge/iOS_16%2B-RAINA--iOS--1.1.0.ipa-5856D6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-iOS-1.1.0-Unsigned.ipa)
+[![macOS](https://img.shields.io/badge/macOS_13%2B-RAINA--1.1.0--macOS.dmg-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-macOS.dmg)
+[![Linux .deb](https://img.shields.io/badge/Ubuntu%2FDebian-.deb-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA_1.1.0_amd64.deb)
+[![Linux .rpm](https://img.shields.io/badge/Fedora%2FRHEL-.rpm-294172?style=for-the-badge&logo=fedora&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-1.x86_64.rpm)
+[![Arch Linux](https://img.shields.io/badge/Arch%2FManjaro-.pkg.tar.zst-1793D1?style=for-the-badge&logo=archlinux&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-1-x86_64.pkg.tar.zst)
+[![Linux AppImage](https://img.shields.io/badge/Linux_(Universal)-AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-Linux-x86_64.AppImage)
 
-*Created and signed by **Arinde Maurice** · [View v1.1.0 Release Assets](https://github.com/arindemaurice/RAINA/releases/tag/v1.1.0)*
+*Created and signed by **Arinde Maurice** · [View v1.1.0 Release Assets](https://github.com/arindemaurice/RAINA/releases/tag/v1.1.0) · [All-Distributions Install Guide](docs/DOWNLOAD_AND_INSTALL.md)*
 
 </div>
 
@@ -42,23 +44,24 @@
 
 | Platform Tag | Application Package(s) | Primary Capabilities |
 |---|---|---|
-| `Windows 10/11` | [**RAINA-Setup-1.0.0.exe**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe) · [**Portable .zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Portable-1.0.0-win-x64.zip) | Transparent walking desktop robot, Left-Click=Talk, Right-Click=Settings, Win32 hardware/app/startup manager, warm `llama-server.exe` |
-| `macOS 13+` | [**RAINA-1.0.0-macOS.dmg**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-macOS.dmg) · [**RAINA-macOS-App.zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-macOS-App.zip) · [Repo `dist/macos/`](dist/macos) | Native Cocoa transparent robot, Mac trackpad secondary-click Settings, offline `say`/Piper TTS, `LaunchAgents` autostart, `osascript` & `pmset` telemetry |
-| `Linux (x86_64)` | [**RAINA_1.0.0_amd64.deb**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA_1.0.0_amd64.deb) · [**RAINA-x86_64.AppImage**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-Linux-x86_64.AppImage) · [**.run Installer**](dist/linux/RAINA-1.0.0-Linux-x86_64.run) | X11/Wayland desktop robot, `piper`/`spd-say`/`espeak-ng` offline TTS, `/proc` + `/sys` telemetry, `pactl` audio, XDG app launcher |
-| `Android 8.0+` | [**RAINA-Mobile-1.0.0.apk**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Mobile-1.0.0.apk) · [Repo `dist/android/`](dist/android/RAINA-Mobile-1.0.0.apk) | **Standalone Android Phone Management System** (Apps Manager, RAM/Cache Cleaner, Battery/Temp, Storage/Files, Audio, System Panels), **54dp Draggable Floating Mini-Icon (`◉ Mini`)**, & **Small On-Demand PC-Link Icon (`🖥`)** |
-| `iOS / iPadOS 16+` | [**RAINA-iOS-1.0.0-Unsigned.ipa**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-iOS-1.0.0-Unsigned.ipa) · [**RAINA-iOS-Standalone.html**](dist/ios/RAINA-iOS-Standalone.html) | Standalone offline iPhone/iPad assistant (`SFSpeechRecognizer` + `AVSpeechSynthesizer` + local memories + timers) + automatic shared-Wi-Fi PC sync |
+| `Windows 10/11` | [**RAINA-1.1.0-win-x64.exe (One-EXE)**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64.exe) · [**OneFile .zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64-OneFile.zip) · [**Setup.exe**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Setup-1.1.0.exe) · [**Portable .zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Portable-1.1.0-win-x64.zip) | Transparent walking desktop robot, Left-Click=Talk, Right-Click=Settings, Win32 hardware/app/startup manager, warm `llama-server.exe` |
+| `macOS 13+` | [**RAINA-1.1.0-macOS.dmg**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-macOS.dmg) · [**SwiftUI .zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-macOS-SwiftUI-1.1.0.zip) · [Repo `dist/macos/`](dist/macos) | Native Cocoa & SwiftUI standalone robot, Mac trackpad secondary-click Settings, offline `say`/Piper TTS, `LaunchAgents` autostart, `osascript` & `pmset` telemetry |
+| `Linux (All Distros)` | [**Ubuntu/Debian `.deb`**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA_1.1.0_amd64.deb) · [**Fedora/RHEL `.rpm`**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-1.x86_64.rpm) · [**Arch `.pkg.tar.zst`**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-1-x86_64.pkg.tar.zst) · [**`.AppImage`**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-Linux-x86_64.AppImage) · [**.run Installer**](dist/linux/RAINA-1.1.0-Linux-x86_64.run) | X11/Wayland desktop robot, `piper`/`spd-say`/`espeak-ng` offline TTS, `/proc` + `/sys` telemetry, `pactl` audio, XDG app launcher |
+| `Android 8.0+` | [**RAINA-Mobile-1.1.0.apk**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Mobile-1.1.0.apk) · [Repo `dist/android/`](dist/android/RAINA-Mobile-1.1.0.apk) | **Pure Standalone Android AI & Phone Manager**, automatic **Online Open-Source Llama + Voice Pipe** & offline fallback, direct in-place upgrade (`versionCode 8`), **54dp Floating Mini-Icon (`◉ Mini`)** |
+| `iOS / iPadOS 16+` | [**RAINA-iOS-1.1.0-Unsigned.ipa**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-iOS-1.1.0-Unsigned.ipa) · [**RAINA-iOS-Standalone.html**](dist/ios/RAINA-iOS-Standalone.html) | Pure standalone SwiftUI iPhone/iPad & macOS assistant (`SFSpeechRecognizer` + `AVSpeechSynthesizer` + local memories + timers) |
 
 ---
 
-### 1. `Windows 10 / 11` — Desktop Robot & Computer Manager
-> **Previously installed legacy `RYNA`?** Download and double-click [**Deactivate-And-Delete-RYNA.bat**](https://github.com/arindemaurice/RAINA/raw/main/dist/windows/Deactivate-And-Delete-RYNA.bat) (or run `powershell -ExecutionPolicy Bypass -File scripts\migration\Deactivate-And-Delete-RYNA.ps1`) to stop RYNA, remove its Startup launcher, shortcuts, and registry entries, and wipe all legacy RYNA storage before testing RAINA! *(Note: `RAINA-Setup-1.0.0.exe` also cleans up legacy RYNA automatically during installation.)*
+### 1. `Windows 10 / 11` — Single-File One-EXE, Setup Installer & Portable Zip
+> **Previously installed legacy `RYNA`?** Download and double-click [**Deactivate-And-Delete-RYNA.bat**](https://github.com/arindemaurice/RAINA/raw/main/dist/windows/Deactivate-And-Delete-RYNA.bat) (or run `powershell -ExecutionPolicy Bypass -File scripts\migration\Deactivate-And-Delete-RYNA.ps1`) to stop RYNA, remove its Startup launcher, shortcuts, and registry entries, and wipe all legacy RYNA storage before testing RAINA! *(Note: `RAINA-Setup-1.1.0.exe` also cleans up legacy RYNA automatically during installation.)*
 
-1. Download [**RAINA-Setup-1.0.0.exe**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe) (or extract [**RAINA-Portable-1.0.0-win-x64.zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Portable-1.0.0-win-x64.zip)).
-2. Double-click `RAINA-Setup-1.0.0.exe` (no admin rights or external Python/Tcl installation needed — installs into `%LOCALAPPDATA%\Programs\RAINA` and creates your Desktop & Start Menu shortcuts).
-3. **Controls:** **Left-click RAINA** to start speaking immediately (supports continuous follow-up & instant barge-in); **Right-click RAINA** to open Settings & System Control.
+1. **Zero-Install Single-File One-EXE (Recommended):** Download [**RAINA-1.1.0-win-x64.exe**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64.exe) (or extract [**RAINA-1.1.0-win-x64-OneFile.zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64-OneFile.zip)) and double-click to launch immediately.
+2. **Full Setup Installer / Portable Zip:** Run [**RAINA-Setup-1.1.0.exe**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Setup-1.1.0.exe) (or extract [**RAINA-Portable-1.1.0-win-x64.zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Portable-1.1.0-win-x64.zip)). No admin rights or external Python/Tcl installation needed.
+3. **In-Repo QuickLaunch Zip:** [`dist/windows/RAINA-1.1.0-Windows-QuickLaunch.zip`](dist/windows/RAINA-1.1.0-Windows-QuickLaunch.zip) (~3 MB) includes `Download-RAINA-OneFile-EXE.bat` to pull the standalone One-EXE directly.
+4. **Controls:** **Left-click RAINA** to start speaking immediately (supports continuous follow-up & instant barge-in); **Right-click RAINA** to open Settings & System Control.
 
-### 2. `macOS 13+ (Apple Silicon & Intel)` — Cocoa Desktop Robot
-1. Download [**RAINA-1.0.0-macOS.dmg**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-macOS.dmg) (or clone `dist/macos/` and double-click `Install-RAINA-macOS.command`).
+### 2. `macOS 13+ (Apple Silicon & Intel)` — Cocoa & SwiftUI Desktop Robot
+1. Download [**RAINA-1.1.0-macOS.dmg**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-macOS.dmg) (or [**RAINA-macOS-SwiftUI-1.1.0.zip**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-macOS-SwiftUI-1.1.0.zip), or clone `dist/macos/` and double-click `Install-RAINA-macOS.command`).
 2. Double-click the `.dmg` to mount it, then drag **`RAINA.app`** into **`/Applications`**.
 3. If macOS Gatekeeper prompts on first launch, run once in Terminal:
    ```bash
@@ -66,21 +69,26 @@
    ```
 4. Grant **Microphone** permission when prompted. Click RAINA to talk; Two-finger click / `Ctrl+Click` RAINA for Settings.
 
-### 3. `Linux (Ubuntu, Debian, Mint, Fedora, Arch)` — Desktop Robot
-- **Option A — Debian / Ubuntu / Mint (`.deb`):**
+### 3. `Linux (Ubuntu, Debian, Mint, Fedora, RHEL, Arch, Manjaro, SteamOS)` — Desktop Robot
+- **Option A — Debian / Ubuntu / Mint / Pop!_OS (`.deb`):**
   ```bash
-  sudo apt install ./RAINA_1.0.0_amd64.deb
-  raina
+  sudo apt install ./RAINA_1.1.0_amd64.deb && raina
   ```
-- **Option B — Universal Portable `.AppImage` (Any Linux Distro):**
+- **Option B — Fedora / RHEL / Rocky / AlmaLinux / openSUSE (`.rpm`):**
   ```bash
-  chmod +x RAINA-1.0.0-Linux-x86_64.AppImage
-  ./RAINA-1.0.0-Linux-x86_64.AppImage
+  sudo dnf install ./RAINA-1.1.0-1.x86_64.rpm && raina
   ```
-- **Option C — Offline Self-Extracting `.run` Installer:**
+- **Option C — Arch Linux / Manjaro / EndeavourOS / SteamOS (`.pkg.tar.zst` / `PKGBUILD`):**
   ```bash
-  chmod +x dist/linux/RAINA-1.0.0-Linux-x86_64.run
-  ./dist/linux/RAINA-1.0.0-Linux-x86_64.run
+  sudo pacman -U ./RAINA-1.1.0-1-x86_64.pkg.tar.zst && raina
+  ```
+- **Option D — Universal Portable `.AppImage` (Any Linux Distro):**
+  ```bash
+  chmod +x RAINA-1.1.0-Linux-x86_64.AppImage && ./RAINA-1.1.0-Linux-x86_64.AppImage
+  ```
+- **Option E — Offline Self-Extracting `.run` Installer:**
+  ```bash
+  chmod +x dist/linux/RAINA-1.1.0-Linux-x86_64.run && ./dist/linux/RAINA-1.1.0-Linux-x86_64.run
   ```
 
 ### 4. `Android 8.0+` — Pure Standalone Mobile AI & Phone Management System (`v1.1.0`)

@@ -143,10 +143,10 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "RAINA",
             "CFBundleDisplayName": "RAINA",
-            "CFBundleShortVersionString": "1.0.0",
-            "CFBundleVersion": "1.0.0",
+            "CFBundleShortVersionString": "1.1.0",
+            "CFBundleVersion": "1.1.0",
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "RAINA uses the microphone locally for offline voice conversation and barge-in.",
-            "NSLocalNetworkUsageDescription": "RAINA uses local Wi-Fi only to sync with your phone when sharing the same Wi-Fi.",
+            "NSLocalNetworkUsageDescription": "RAINA currently operates in pure standalone mode (optional future local sync).",
         },
     )

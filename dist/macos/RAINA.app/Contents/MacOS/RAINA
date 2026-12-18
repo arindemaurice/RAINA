@@ -27,5 +27,5 @@ for PY in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/P
     fi
 done
 
-osascript -e 'display alert "RAINA — Python 3 + Tkinter Needed" message "Install Python 3 from python.org or run: brew install python-tk@3.12, or download the pre-compiled native RAINA-1.0.0-macOS.dmg from GitHub Releases." as informational'
+osascript -e 'display alert "RAINA — Python 3 + Tkinter Needed" message "Install Python 3 from python.org or run: brew install python-tk@3.12, or download the pre-compiled native RAINA-1.1.0-macOS.dmg from GitHub Releases v1.1.0." as informational'
 exit 1

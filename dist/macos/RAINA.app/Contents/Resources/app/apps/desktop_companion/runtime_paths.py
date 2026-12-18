@@ -36,6 +36,18 @@ def _resolve_runtime_root() -> Path:
             xdg = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "RAINA"
             xdg.mkdir(parents=True, exist_ok=True)
             return xdg
+    if sys.platform == "win32":
+        meipass = getattr(sys, "_MEIPASS", None)
+        is_onefile = False
+        if meipass:
+            try:
+                is_onefile = (Path(meipass).resolve() != exe_dir) and not (exe_dir / "_internal").is_dir()
+            except OSError:
+                is_onefile = not (exe_dir / "_internal").is_dir()
+        if (is_onefile and not (exe_dir / "database").is_dir()) or not os.access(exe_dir, os.W_OK):
+            local_app = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")) / "RAINA"
+            local_app.mkdir(parents=True, exist_ok=True)
+            return local_app
     return exe_dir
 
 

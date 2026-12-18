@@ -3,14 +3,16 @@
 Author: Arinde Maurice
 Produces:
 - dist/macos/RAINA.app
-- dist/macos/RAINA-1.0.0-macOS.dmg           (ISO-9660 disk image mountable natively by macOS DiskImageMounter)
-- dist/macos/RAINA-1.0.0-macOS-Universal.zip (POSIX-mode-preserving macOS app zip)
+- dist/macos/RAINA-1.1.0-macOS.dmg           (ISO-9660 disk image mountable natively by macOS DiskImageMounter)
+- dist/macos/RAINA-1.1.0-macOS-Universal.zip (POSIX-mode-preserving macOS app zip)
 - dist/macos/Install-RAINA-macOS.command
 - dist/macos/SHA256SUMS.txt
-- dist/linux/RAINA_1.0.0_amd64.deb           (Standard Debian/Ubuntu .deb package: ar + control.tar.gz + data.tar.gz)
-- dist/linux/RAINA-1.0.0-Linux-x86_64.run    (Self-extracting offline Linux installer)
-- dist/linux/RAINA-1.0.0-Linux-Portable.tar.gz
+- dist/linux/RAINA_1.1.0_amd64.deb           (Standard Debian/Ubuntu .deb package: ar + control.tar.gz + data.tar.gz)
+- dist/linux/RAINA-1.1.0-Linux-x86_64.run    (Self-extracting offline Linux installer)
+- dist/linux/RAINA-1.1.0-Linux-Portable.tar.gz
+- dist/linux/arch/PKGBUILD                   (Arch Linux / Manjaro / EndeavourOS recipe)
 - dist/linux/SHA256SUMS.txt
+- dist/windows/RAINA-1.1.0-Windows-QuickLaunch.zip (Lightweight Windows quick-launch + One-EXE downloader zip)
 """
 
 from __future__ import annotations
@@ -31,6 +33,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 MACOS_DIST = ROOT / "dist" / "macos"
 LINUX_DIST = ROOT / "dist" / "linux"
+WINDOWS_DIST = ROOT / "dist" / "windows"
+VERSION = "1.1.0"
 
 
 def build_icns(src_png: Path, out_icns: Path) -> None:
@@ -287,14 +291,14 @@ def build_macos_packages() -> None:
     <key>CFBundleName</key><string>RAINA</string>
     <key>CFBundleDisplayName</key><string>RAINA</string>
     <key>CFBundleIdentifier</key><string>com.arindemaurice.raina</string>
-    <key>CFBundleVersion</key><string>1.0.0</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundleVersion</key><string>1.1.0</string>
+    <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>RAINA</string>
     <key>CFBundleIconFile</key><string>raina.icns</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>RAINA uses the microphone locally for offline voice conversation and barge-in.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>RAINA uses local Wi-Fi only to sync with your phone when sharing the same Wi-Fi.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>RAINA currently operates in pure standalone mode (optional future local sync).</string>
 </dict>
 </plist>
 """
@@ -329,7 +333,7 @@ for PY in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/P
     fi
 done
 
-osascript -e 'display alert "RAINA — Python 3 + Tkinter Needed" message "Install Python 3 from python.org or run: brew install python-tk@3.12, or download the pre-compiled native RAINA-1.0.0-macOS.dmg from GitHub Releases." as informational'
+osascript -e 'display alert "RAINA — Python 3 + Tkinter Needed" message "Install Python 3 from python.org or run: brew install python-tk@3.12, or download the pre-compiled native RAINA-1.1.0-macOS.dmg from GitHub Releases v1.1.0." as informational'
 exit 1
 """
     (macos_bin / "RAINA").write_text(launcher_sh, encoding="utf-8", newline="\n")
@@ -342,8 +346,8 @@ echo "==> Deactivating & removing any legacy out-of-production RYNA installation
 pkill -f "RYNA" 2>/dev/null || true
 rm -rf "/Applications/RYNA.app" "$HOME/Applications/RYNA.app" "$HOME/Library/Application Support/RYNA" "$HOME/Library/LaunchAgents/com.arindemaurice.ryna.plist" 2>/dev/null || true
 
-if [ ! -d "$SRC_DIR/RAINA.app" ] && [ -f "$SRC_DIR/RAINA-1.0.0-macOS-Universal.zip" ]; then
-    unzip -q -o "$SRC_DIR/RAINA-1.0.0-macOS-Universal.zip" -d "$SRC_DIR"
+if [ ! -d "$SRC_DIR/RAINA.app" ] && [ -f "$SRC_DIR/RAINA-1.1.0-macOS-Universal.zip" ]; then
+    unzip -q -o "$SRC_DIR/RAINA-1.1.0-macOS-Universal.zip" -d "$SRC_DIR"
 fi
 echo "==> Installing RAINA.app to /Applications/RAINA.app ..."
 DEST="/Applications/RAINA.app"
@@ -360,8 +364,8 @@ open "$DEST"
 """
     (MACOS_DIST / "Install-RAINA-macOS.command").write_text(install_cmd, encoding="utf-8", newline="\n")
 
-    # Build POSIX-permission-preserving RAINA-1.0.0-macOS-Universal.zip
-    zip_out = MACOS_DIST / "RAINA-1.0.0-macOS-Universal.zip"
+    # Build POSIX-permission-preserving RAINA-1.1.0-macOS-Universal.zip
+    zip_out = MACOS_DIST / "RAINA-1.1.0-macOS-Universal.zip"
     with zipfile.ZipFile(zip_out, "w", zipfile.ZIP_DEFLATED) as zf:
         for f in sorted(app_dir.rglob("*")):
             rel = "RAINA.app/" + f.relative_to(app_dir).as_posix()
@@ -378,14 +382,14 @@ open "$DEST"
                 zi.external_attr = mode << 16
                 zf.writestr(zi, f.read_bytes())
 
-    # Build mountable RAINA-1.0.0-macOS.dmg disk image using system temp staging
+    # Build mountable RAINA-1.1.0-macOS.dmg disk image using system temp staging
     with tempfile.TemporaryDirectory() as tmp_d:
         dmg_stage = Path(tmp_d) / "dmg_stage"
         dmg_stage.mkdir(parents=True, exist_ok=True)
         shutil.copytree(app_dir, dmg_stage / "RAINA.app")
         shutil.copy2(MACOS_DIST / "Install-RAINA-macOS.command", dmg_stage / "Install-RAINA-macOS.command")
-        dmg_out = MACOS_DIST / "RAINA-1.0.0-macOS.dmg"
-        build_iso9660_dmg(dmg_stage, dmg_out, vol_id="RAINA_1_0_0")
+        dmg_out = MACOS_DIST / "RAINA-1.1.0-macOS.dmg"
+        build_iso9660_dmg(dmg_stage, dmg_out, vol_id="RAINA_1_1_0")
 
     sums = []
     for target in (dmg_out, zip_out, MACOS_DIST / "Install-RAINA-macOS.command"):
@@ -491,7 +495,7 @@ chmod +x "$HOME/.local/share/applications/raina.desktop"
     (stage / "install-desktop-entry.sh").write_text(install_desktop_sh, encoding="utf-8", newline="\n")
 
     # 1. Portable tar.gz (preserving POSIX 0755 permissions)
-    tar_out = LINUX_DIST / "RAINA-1.0.0-Linux-Portable.tar.gz"
+    tar_out = LINUX_DIST / "RAINA-1.1.0-Linux-Portable.tar.gz"
     with tarfile.open(tar_out, "w:gz") as tf:
         for item in sorted(stage.rglob("*")):
             arc = "RAINA/" + item.relative_to(stage).as_posix()
@@ -501,13 +505,13 @@ chmod +x "$HOME/.local/share/applications/raina.desktop"
                 mode = 0o755 if item.name in ("raina", "install-desktop-entry.sh") else 0o644
                 _tar_add_bytes(tf, arc, item.read_bytes(), mode)
 
-    # 2. Self-extracting RAINA-1.0.0-Linux-x86_64.run installer
+    # 2. Self-extracting RAINA-1.1.0-Linux-x86_64.run installer
     run_hdr = """#!/usr/bin/env bash
 # RAINA Self-Extracting Offline Linux Installer (Author: Arinde Maurice)
 set -e
 INSTALL_DIR="${RAINA_INSTALL_DIR:-$HOME/.local/share/RAINA-App}"
 echo "========================================================"
-echo "  RAINA 1.0.0 — Standalone Linux Desktop Installer"
+echo "  RAINA 1.1.0 — Standalone Linux Desktop Installer"
 echo "  Author: Arinde Maurice (Auto-Replaces Legacy RYNA)"
 echo "========================================================"
 pkill -f "RYNA" 2>/dev/null || true
@@ -525,10 +529,10 @@ fi
 exit 0
 __RAINA_ARCHIVE_BELOW__
 """.encode("utf-8")
-    run_out = LINUX_DIST / "RAINA-1.0.0-Linux-x86_64.run"
+    run_out = LINUX_DIST / "RAINA-1.1.0-Linux-x86_64.run"
     run_out.write_bytes(run_hdr + tar_out.read_bytes())
 
-    # 3. Standard Debian/Ubuntu Package: RAINA_1.0.0_amd64.deb (ar archive: debian-binary + control.tar.gz + data.tar.gz)
+    # 3. Standard Debian/Ubuntu Package: RAINA_1.1.0_amd64.deb (ar archive: debian-binary + control.tar.gz + data.tar.gz)
     data_buf = io.BytesIO()
     installed_bytes = 0
     with tarfile.open(fileobj=data_buf, mode="w:gz") as dtf:
@@ -574,7 +578,7 @@ __RAINA_ARCHIVE_BELOW__
     ctrl_buf = io.BytesIO()
     ctrl_txt = (
         "Package: raina\n"
-        "Version: 1.0.0\n"
+        "Version: 1.1.0\n"
         "Section: utils\n"
         "Priority: optional\n"
         "Architecture: amd64\n"
@@ -595,7 +599,7 @@ __RAINA_ARCHIVE_BELOW__
         _tar_add_bytes(ctf, "./preinst", preinst, 0o755)
         _tar_add_bytes(ctf, "./postinst", postinst, 0o755)
 
-    deb_out = LINUX_DIST / "RAINA_1.0.0_amd64.deb"
+    deb_out = LINUX_DIST / "RAINA_1.1.0_amd64.deb"
     deb_bytes = (
         b"!<arch>\n"
         + _ar_member("debian-binary", b"2.0\n")
@@ -610,8 +614,119 @@ __RAINA_ARCHIVE_BELOW__
         sums.append(f"{h}  {target.name}")
     (LINUX_DIST / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8", newline="\n")
 
+    # 4. Arch Linux / Manjaro / EndeavourOS PKGBUILD recipe
+    arch_dir = LINUX_DIST / "arch"
+    arch_dir.mkdir(parents=True, exist_ok=True)
+    pkgbuild = (
+        "# Maintainer: Arinde Maurice <arindemaurice@users.noreply.github.com>\n"
+        "pkgname=raina-bin\n"
+        f"pkgver={VERSION}\n"
+        "pkgrel=1\n"
+        "pkgdesc='RAINA — Pure Standalone Offline Desktop AI Robot Companion & Local Computer Agent'\n"
+        "arch=('x86_64')\n"
+        "url='https://github.com/arindemaurice/RAINA'\n"
+        "license=('custom:Proprietary')\n"
+        "conflicts=('ryna' 'raina')\n"
+        "replaces=('ryna')\n"
+        "provides=('raina')\n"
+        "optdepends=('espeak-ng: offline speech synthesis' 'portaudio: live microphone audio')\n"
+        "options=('!strip')\n"
+        f"source=(\"https://github.com/arindemaurice/RAINA/releases/download/v{VERSION}/RAINA-{VERSION}-Linux-x86_64.tar.gz\")\n"
+        "sha256sums=('SKIP')\n\n"
+        "package() {\n"
+        "  install -dm755 \"$pkgdir/opt/RAINA\" \"$pkgdir/usr/bin\" \"$pkgdir/usr/share/applications\" \"$pkgdir/usr/share/icons/hicolor/256x256/apps\"\n"
+        "  cp -a \"$srcdir/RAINA/.\" \"$pkgdir/opt/RAINA/\"\n"
+        "  ln -sf /opt/RAINA/RAINA \"$pkgdir/usr/bin/raina\"\n"
+        "  install -Dm644 \"$srcdir/RAINA/robot/appearance/assets/raina_head.png\" \"$pkgdir/usr/share/icons/hicolor/256x256/apps/raina.png\"\n"
+        "  cat > \"$pkgdir/usr/share/applications/raina.desktop\" <<'EOF'\n"
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=RAINA\n"
+        "Comment=RAINA Local Autonomous AI Robot Companion\n"
+        "Exec=/usr/bin/raina\n"
+        "Icon=raina\n"
+        "Terminal=false\n"
+        "Categories=Utility;Accessibility;\n"
+        "StartupWMClass=RAINA\n"
+        "EOF\n"
+        "}\n"
+    )
+    (arch_dir / "PKGBUILD").write_text(pkgbuild, encoding="utf-8", newline="\n")
+
+
+def build_windows_quicklaunch_zip() -> None:
+    """Create a compact (~3 MB) in-repo Windows zip with launcher + one-EXE downloader."""
+    WINDOWS_DIST.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp_d:
+        stage = Path(tmp_d) / "RAINA-Windows-QuickLaunch"
+        stage.mkdir(parents=True, exist_ok=True)
+        copy_app_payload(stage)
+
+        launch_bat = (
+            "@echo off\r\n"
+            "setlocal\r\n"
+            "cd /d \"%~dp0\"\r\n"
+            "if exist \"RAINA-1.1.0-win-x64.exe\" (\r\n"
+            "  start \"\" \"RAINA-1.1.0-win-x64.exe\"\r\n"
+            "  exit /b 0\r\n"
+            ")\r\n"
+            "where pythonw >nul 2>nul && (start \"\" pythonw -m apps.desktop_companion.main & exit /b 0)\r\n"
+            "where python >nul 2>nul && (python -m apps.desktop_companion.main & exit /b %ERRORLEVEL%)\r\n"
+            "echo Python was not found. Running Download-RAINA-OneFile-EXE.bat to fetch the standalone Windows EXE...\r\n"
+            "call \"%~dp0Download-RAINA-OneFile-EXE.bat\"\r\n"
+        )
+        dl_bat = (
+            "@echo off\r\n"
+            "setlocal\r\n"
+            "cd /d \"%~dp0\"\r\n"
+            "echo ============================================================\r\n"
+            "echo   Downloading RAINA v1.1.0 Single-File Windows EXE\r\n"
+            "echo   Pure Standalone (Zero Python / Tcl Installation Required)\r\n"
+            "echo ============================================================\r\n"
+            "set \"URL=https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64.exe\"\r\n"
+            "set \"OUT=%~dp0RAINA-1.1.0-win-x64.exe\"\r\n"
+            "powershell -NoProfile -ExecutionPolicy Bypass -Command \"[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '%URL%' -OutFile '%OUT%'\"\r\n"
+            "if errorlevel 1 (\r\n"
+            "  echo [ERROR] Download failed. Please download directly from:\r\n"
+            "  echo %URL%\r\n"
+            "  pause\r\n"
+            "  exit /b 1\r\n"
+            ")\r\n"
+            "echo [OK] Saved %OUT%\r\n"
+            "start \"\" \"%OUT%\"\r\n"
+        )
+        readme_txt = (
+            "RAINA v1.1.0 — Windows QuickLaunch Bundle (Author: Arinde Maurice)\r\n"
+            "=================================================================\r\n"
+            "Pure Standalone Mode: Windows, macOS, Linux, Android, and iOS run independently.\r\n\r\n"
+            "Option A (No Python Needed — Recommended Single-File EXE):\r\n"
+            "  Double-click Download-RAINA-OneFile-EXE.bat to download and run\r\n"
+            "  RAINA-1.1.0-win-x64.exe directly from GitHub Releases v1.1.0.\r\n\r\n"
+            "Option B (Direct Release Download):\r\n"
+            "  One-File EXE:  https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64.exe\r\n"
+            "  One-File ZIP:  https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-win-x64-OneFile.zip\r\n"
+            "  Setup EXE:     https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Setup-1.1.0.exe\r\n"
+            "  Portable ZIP:  https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Portable-1.1.0-win-x64.zip\r\n\r\n"
+            "Option C (Run From Included Python App):\r\n"
+            "  Double-click Launch-RAINA.bat (uses local Python if installed).\r\n"
+        )
+        (stage / "Launch-RAINA.bat").write_text(launch_bat, encoding="utf-8", newline="")
+        (stage / "Download-RAINA-OneFile-EXE.bat").write_text(dl_bat, encoding="utf-8", newline="")
+        (stage / "README-WINDOWS.txt").write_text(readme_txt, encoding="utf-8", newline="")
+        deact = WINDOWS_DIST / "Deactivate-And-Delete-RYNA.bat"
+        if deact.is_file():
+            shutil.copy2(deact, stage / "Deactivate-And-Delete-RYNA.bat")
+
+        zip_out = WINDOWS_DIST / f"RAINA-{VERSION}-Windows-QuickLaunch.zip"
+        with zipfile.ZipFile(zip_out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            for item in sorted(stage.rglob("*")):
+                if item.is_file():
+                    arc = "RAINA-Windows-QuickLaunch/" + item.relative_to(stage).as_posix()
+                    zf.write(item, arc)
+
 
 if __name__ == "__main__":
     build_macos_packages()
     build_linux_packages()
-    print("[OK] Built macOS (.dmg, .app, .zip) and Linux (.deb, .run, .tar.gz) packages!")
+    build_windows_quicklaunch_zip()
+    print("[OK] Built macOS (.dmg, .app, .zip), Linux (.deb, .run, .tar.gz, PKGBUILD), and Windows QuickLaunch zip!")

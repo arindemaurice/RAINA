@@ -379,10 +379,13 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
                 os.environ["TK_LIBRARY"] = orig_tk
 
     def test_11_macos_and_linux_applications_and_ci_workflow(self) -> None:
-        dmg = PROJECT_ROOT / "dist" / "macos" / "RAINA-1.0.0-macOS.dmg"
+        dmg = PROJECT_ROOT / "dist" / "macos" / "RAINA-1.1.0-macOS.dmg"
         app_plist = PROJECT_ROOT / "dist" / "macos" / "RAINA.app" / "Contents" / "Info.plist"
-        deb = PROJECT_ROOT / "dist" / "linux" / "RAINA_1.0.0_amd64.deb"
-        run_pkg = PROJECT_ROOT / "dist" / "linux" / "RAINA-1.0.0-Linux-x86_64.run"
+        deb = PROJECT_ROOT / "dist" / "linux" / "RAINA_1.1.0_amd64.deb"
+        run_pkg = PROJECT_ROOT / "dist" / "linux" / "RAINA-1.1.0-Linux-x86_64.run"
+        pkgbuild = PROJECT_ROOT / "dist" / "linux" / "arch" / "PKGBUILD"
+        win_quick_zip = PROJECT_ROOT / "dist" / "windows" / "RAINA-1.1.0-Windows-QuickLaunch.zip"
+        onefile_spec = PROJECT_ROOT / "RAINA-onefile.spec"
         wf = PROJECT_ROOT / ".github" / "workflows" / "build-desktop-macos-linux.yml"
 
         self.assertTrue(dmg.is_file(), "Missing macOS .dmg installer")
@@ -401,6 +404,9 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
             self.assertIn(b"debian-binary", hdr_rest)
 
         self.assertTrue(run_pkg.is_file(), "Missing Linux .run installer")
+        self.assertTrue(pkgbuild.is_file(), "Missing Arch Linux PKGBUILD")
+        self.assertTrue(win_quick_zip.is_file(), "Missing Windows QuickLaunch zip")
+        self.assertTrue(onefile_spec.is_file(), "Missing RAINA-onefile.spec")
         self.assertTrue(wf.is_file(), "Missing GitHub Actions macOS/Linux desktop workflow")
 
     def test_12_multi_user_profiles_zero_memory_leakage_and_corrections(self) -> None:

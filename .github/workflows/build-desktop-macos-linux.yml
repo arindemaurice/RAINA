@@ -9,6 +9,8 @@ on:
       - "packaging/**"
       - "scripts/**"
       - "RAINA.spec"
+      - "RAINA-onefile.spec"
+      - "dist/linux/arch/PKGBUILD"
       - "dist/android/RAINA-Mobile-1.1.0.apk"
       - "dist/android/RAINA-Mobile-1.0.0.apk"
       - ".github/workflows/build-desktop-macos-linux.yml"
@@ -23,9 +25,9 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Native Windows 10/11 Setup.exe & Portable.zip (windows-latest)
+    name: Build Native Windows One-EXE, Setup.exe & Portable.zip (windows-latest)
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Checkout RAINA
         uses: actions/checkout@v7
@@ -35,13 +37,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build Rust Workspace + Standalone RAINA.exe
+      - name: Build Rust Workspace + Onedir + One-File EXE + Setup.exe
         shell: pwsh
         run: |
           cargo build --workspace --release
           python -m pip install --upgrade pip pyinstaller Pillow sounddevice numpy mss pystray faster-whisper
+          New-Item -ItemType Directory -Force dist/windows | Out-Null
+
+          # 1. Onedir build (for RAINA-Setup-1.1.0.exe and RAINA-Portable-1.1.0-win-x64.zip)
           python -m PyInstaller --noconfirm --clean RAINA.spec
-          New-Item -ItemType Directory -Force dist/RAINA/bin, dist/RAINA/robot/appearance/assets, dist/RAINA/robot/appearance/photo, dist/RAINA/database, dist/windows | Out-Null
+          New-Item -ItemType Directory -Force dist/RAINA/bin, dist/RAINA/robot/appearance/assets, dist/RAINA/robot/appearance/photo, dist/RAINA/database | Out-Null
           Copy-Item robot/appearance/assets/* dist/RAINA/robot/appearance/assets/ -Force
           if (Test-Path "robot/appearance/photo") { Copy-Item robot/appearance/photo/* dist/RAINA/robot/appearance/photo/ -Force }
           foreach ($b in @("raina-agent.exe", "raina-ai.exe", "raina-hardware.exe")) {
@@ -50,15 +55,21 @@ jobs:
           if (Test-Path "Start-RAINA.vbs") { Copy-Item Start-RAINA.vbs dist/RAINA/Start-RAINA.vbs -Force }
           Compress-Archive -Path dist/RAINA/* -DestinationPath dist/windows/RAINA-Portable-1.1.0-win-x64.zip -Force
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging/raina_installer.iss
-          if (Test-Path "dist/windows/RAINA-Setup-1.0.0.exe") {
+          if ((Test-Path "dist/windows/RAINA-Setup-1.0.0.exe") -and -not (Test-Path "dist/windows/RAINA-Setup-1.1.0.exe")) {
             Copy-Item dist/windows/RAINA-Setup-1.0.0.exe dist/windows/RAINA-Setup-1.1.0.exe -Force
           }
+
+          # 2. Single-file Windows EXE (no installer needed) + zipped One-EXE
+          python -m PyInstaller --noconfirm --clean --distpath dist/windows RAINA-onefile.spec
+          Compress-Archive -Path dist/windows/RAINA-1.1.0-win-x64.exe -DestinationPath dist/windows/RAINA-1.1.0-win-x64-OneFile.zip -Force
 
       - name: Upload Windows Release Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: RAINA-Windows-Desktop
           path: |
+            dist/windows/RAINA-1.1.0-win-x64.exe
+            dist/windows/RAINA-1.1.0-win-x64-OneFile.zip
             dist/windows/RAINA-Setup-1.1.0.exe
             dist/windows/RAINA-Portable-1.1.0-win-x64.zip
           retention-days: 90
@@ -89,8 +100,8 @@ jobs:
         with:
           name: RAINA-macOS-Desktop
           path: |
-            dist/macos/RAINA-1.0.0-macOS.dmg
-            dist/macos/RAINA-1.0.0-macOS-App.zip
+            dist/macos/RAINA-1.1.0-macOS.dmg
+            dist/macos/RAINA-1.1.0-macOS-App.zip
           retention-days: 90
 
   build-ios:
@@ -132,9 +143,9 @@ jobs:
           retention-days: 90
 
   build-linux:
-    name: Build Native Linux .deb & .AppImage (ubuntu-latest)
+    name: Build All Linux Distributions (.deb, .rpm, Arch, .AppImage, .tar.gz)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout RAINA
         uses: actions/checkout@v7
@@ -147,9 +158,9 @@ jobs:
       - name: Install Linux Audio, X11 & Packaging Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev portaudio19-dev python3-tk libxcb-xinerama0 libfuse2 file desktop-file-utils espeak-ng
+          sudo apt-get install -y pkg-config libasound2-dev portaudio19-dev python3-tk libxcb-xinerama0 libfuse2 file desktop-file-utils espeak-ng rpm zstd
 
-      - name: Build Native Linux (.deb, .AppImage, .tar.gz)
+      - name: Build All Linux Packages (.deb, .rpm, .pkg.tar.zst, .AppImage, .tar.gz)
         run: |
           export PYTHON_BIN="$(which python)"
           chmod +x scripts/build-linux.sh
@@ -160,9 +171,11 @@ jobs:
         with:
           name: RAINA-Linux-Desktop
           path: |
-            dist/linux/RAINA_1.0.0_amd64.deb
-            dist/linux/RAINA-1.0.0-Linux-x86_64.AppImage
-            dist/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
+            dist/linux/RAINA_1.1.0_amd64.deb
+            dist/linux/RAINA-1.1.0-1.x86_64.rpm
+            dist/linux/RAINA-1.1.0-1-x86_64.pkg.tar.zst
+            dist/linux/RAINA-1.1.0-Linux-x86_64.AppImage
+            dist/linux/RAINA-1.1.0-Linux-x86_64.tar.gz
           retention-days: 90
 
   verify-android-apk:
@@ -186,12 +199,12 @@ jobs:
           "$APKSIGNER" verify --verbose dist/android/RAINA-Mobile-1.1.0.apk
 
   publish-github-release:
-    name: Publish v1.1.0 Pure Standalone All-Platform Suite to GitHub Releases
+    name: Publish v1.1.0 Pure Standalone All-Distribution Suite to GitHub Releases
     needs: [build-windows, build-macos, build-ios, build-linux, verify-android-apk]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Checkout Mobile Release Assets
+      - name: Checkout Mobile & Repo Release Assets
         uses: actions/checkout@v7
 
       - name: Download Windows Artifacts
@@ -218,29 +231,40 @@ jobs:
           name: RAINA-Linux-Desktop
           path: release_assets/linux
 
+      - name: Generate Unified SHA256SUMS-v1.1.0.txt
+        run: |
+          mkdir -p release_assets/all
+          cp release_assets/windows/* release_assets/macos/* release_assets/apple/* release_assets/linux/* release_assets/all/
+          cp dist/windows/RAINA-1.1.0-Windows-QuickLaunch.zip dist/windows/Deactivate-And-Delete-RYNA.bat release_assets/all/
+          cp dist/linux/RAINA-1.1.0-Linux-x86_64.run dist/linux/RAINA-1.1.0-Linux-Portable.tar.gz dist/linux/arch/PKGBUILD release_assets/all/
+          cp dist/macos/RAINA-1.1.0-macOS-Universal.zip release_assets/all/
+          cp dist/android/RAINA-Mobile-1.1.0.apk dist/android/RAINA-Mobile-1.0.0.apk dist/ios/RAINA-iOS-Standalone.html release_assets/all/
+          (cd release_assets/all && sha256sum * > ../SHA256SUMS-v1.1.0.txt)
+
       - name: Publish / Update v1.1.0 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.1.0
-          name: "RAINA v1.1.0 — Pure Standalone Suite (Android Online Llama + Voice, iOS/macOS, PC Voice Fixes)"
+          name: "RAINA v1.1.0 — All Distributions + Windows One-EXE (Pure Standalone Suite)"
           body: |
-            ## RAINA v1.1.0 — Pure Standalone Across All Platforms
-            > **Architecture Notice:** Right now Windows, macOS, Linux, Android, and iOS all operate as **100% independent standalones**. Joining/intersecting devices together is planned for a future release.
+            ## RAINA v1.1.0 — Pure Standalone Across All OS & Linux Distributions
+            > **Architecture Notice:** Right now **Windows, macOS, Linux, Android, and iOS** all operate as **100% independent standalones**. Joining/intersecting devices together is planned for a future release.
 
-            - **Android Standalone APK (`RAINA-Mobile-1.1.0.apk` / `versionCode 8`):** Installs directly over previous versions (same package ID & Arinde Maurice signing key). Automatically switches to the **Online Open-Source Llama & High-Accuracy Voice Pipe** when online, falls back seamlessly to the expanded offline brain when offline, eliminates repeated capability-list text (#36), and adds one-tap in-app GitHub updates.
-            - **iOS & macOS Standalone (`RAINA-iOS-1.1.0-Unsigned.ipa`, `RAINA-macOS-SwiftUI-1.1.0.zip`, `RAINA-iOS-Standalone.html`):** Native multiplatform SwiftUI compiling cleanly on both iOS 16+ and macOS 13+, plus fixed standalone HTML web app with online/offline switching.
-            - **PC Voice & CI Fixes (#35, #33, #32, #31, #30):** Replaced pre-emphasis distortion with a genuine 80 Hz HPF + smooth frame-level soft-knee noise gate, added speech-band ratio & uncapped noise-floor calibration, strict start-of-utterance wake matching + neutral prompt + confidence gating, targeted phonetic normalization, STT model selector (`auto`/`base.en`/`tiny.en`/`small.en`), upgraded GitHub Actions off Node.js 20, and split macOS/iOS CI jobs with timeouts.
+            ### What's Downloadable Here
+            - **Windows 10/11 (x64):**
+              - **Single-File One-EXE:** `RAINA-1.1.0-win-x64.exe` (zero install, zero Python/Tcl needed) & zipped `RAINA-1.1.0-win-x64-OneFile.zip`
+              - **Installer & Portable:** `RAINA-Setup-1.1.0.exe`, `RAINA-Portable-1.1.0-win-x64.zip`, `RAINA-1.1.0-Windows-QuickLaunch.zip`, `Deactivate-And-Delete-RYNA.bat`
+            - **Linux (All Major Distributions):**
+              - **Debian / Ubuntu / Mint / Pop!_OS / Kali:** `RAINA_1.1.0_amd64.deb`
+              - **Fedora / RHEL / CentOS / Rocky / AlmaLinux / openSUSE:** `RAINA-1.1.0-1.x86_64.rpm`
+              - **Arch Linux / Manjaro / EndeavourOS / SteamOS:** `RAINA-1.1.0-1-x86_64.pkg.tar.zst` & `PKGBUILD`
+              - **Universal Linux:** `RAINA-1.1.0-Linux-x86_64.AppImage` (with AppStream metadata), `RAINA-1.1.0-Linux-x86_64.tar.gz`, `RAINA-1.1.0-Linux-x86_64.run`, `RAINA-1.1.0-Linux-Portable.tar.gz`
+            - **macOS 13+ (Apple Silicon & Intel):** `RAINA-1.1.0-macOS.dmg`, `RAINA-1.1.0-macOS-App.zip`, `RAINA-macOS-SwiftUI-1.1.0.zip`, `RAINA-1.1.0-macOS-Universal.zip`
+            - **Android 8.0+:** `RAINA-Mobile-1.1.0.apk` (`versionCode 8`, direct in-place upgrade over previous installs, online Open-Source Llama + Voice Pipe & offline fallback) & `RAINA-Mobile-1.0.0.apk`
+            - **iOS 16+:** `RAINA-iOS-1.1.0-Unsigned.ipa` & `RAINA-iOS-Standalone.html`
+            - **Verification:** `SHA256SUMS-v1.1.0.txt`
+
+            Full step-by-step instructions: see `docs/DOWNLOAD_AND_INSTALL.md`.
           files: |
-            release_assets/windows/RAINA-Setup-1.1.0.exe
-            release_assets/windows/RAINA-Portable-1.1.0-win-x64.zip
-            release_assets/macos/RAINA-1.0.0-macOS.dmg
-            release_assets/macos/RAINA-1.0.0-macOS-App.zip
-            release_assets/apple/RAINA-iOS-1.1.0-Unsigned.ipa
-            release_assets/apple/RAINA-macOS-SwiftUI-1.1.0.zip
-            release_assets/linux/RAINA_1.0.0_amd64.deb
-            release_assets/linux/RAINA-1.0.0-Linux-x86_64.AppImage
-            release_assets/linux/RAINA-1.0.0-Linux-x86_64.tar.gz
-            dist/android/RAINA-Mobile-1.1.0.apk
-            dist/android/RAINA-Mobile-1.0.0.apk
-            dist/ios/RAINA-iOS-Standalone.html
-            dist/windows/Deactivate-And-Delete-RYNA.bat
+            release_assets/all/*
+            release_assets/SHA256SUMS-v1.1.0.txt

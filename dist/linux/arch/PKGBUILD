@@ -1,0 +1,33 @@
+# Maintainer: Arinde Maurice <arindemaurice@users.noreply.github.com>
+pkgname=raina-bin
+pkgver=1.1.0
+pkgrel=1
+pkgdesc='RAINA — Pure Standalone Offline Desktop AI Robot Companion & Local Computer Agent'
+arch=('x86_64')
+url='https://github.com/arindemaurice/RAINA'
+license=('custom:Proprietary')
+conflicts=('ryna' 'raina')
+replaces=('ryna')
+provides=('raina')
+optdepends=('espeak-ng: offline speech synthesis' 'portaudio: live microphone audio')
+options=('!strip')
+source=("https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-1.1.0-Linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -dm755 "$pkgdir/opt/RAINA" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" "$pkgdir/usr/share/icons/hicolor/256x256/apps"
+  cp -a "$srcdir/RAINA/." "$pkgdir/opt/RAINA/"
+  ln -sf /opt/RAINA/RAINA "$pkgdir/usr/bin/raina"
+  install -Dm644 "$srcdir/RAINA/robot/appearance/assets/raina_head.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/raina.png"
+  cat > "$pkgdir/usr/share/applications/raina.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=RAINA
+Comment=RAINA Local Autonomous AI Robot Companion
+Exec=/usr/bin/raina
+Icon=raina
+Terminal=false
+Categories=Utility;Accessibility;
+StartupWMClass=RAINA
+EOF
+}

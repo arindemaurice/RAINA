@@ -2,7 +2,7 @@
 ; Copyright (c) 2026 Arinde Maurice. All rights reserved.
 
 #define MyAppName "RAINA Local Autonomous AI Robot"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Arinde Maurice"
 #define MyAppExeName "RAINA.exe"
 
@@ -13,7 +13,7 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppCopyright=Copyright (c) 2026 Arinde Maurice. All rights reserved.
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.1.0.0
 VersionInfoCompany=Arinde Maurice
 VersionInfoDescription=RAINA Local Autonomous AI Robot Setup
 VersionInfoProductName=RAINA Local Autonomous AI Robot
@@ -27,7 +27,7 @@ LicenseFile=..\LICENSE
 SetupIconFile=..\robot\appearance\assets\raina_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 OutputDir=..\dist\windows
-OutputBaseFilename=RAINA-Setup-1.0.0
+OutputBaseFilename=RAINA-Setup-1.1.0
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern

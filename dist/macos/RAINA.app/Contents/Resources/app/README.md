@@ -6,18 +6,20 @@
 
 **Understand → Reason → Plan → Execute → Observe → Verify → Learn**
 
-![Rust](https://img.shields.io/badge/core-Rust-orange) ![llama.cpp](https://img.shields.io/badge/AI-llama.cpp%20GGUF-blue) ![Offline](https://img.shields.io/badge/mode-100%25%20offline-brightgreen) ![No Cloud](https://img.shields.io/badge/cloud%20AI%20APIs-none-red) ![Release](https://img.shields.io/badge/release-v1.0.0-22d3ee) ![Author](https://img.shields.io/badge/author-Arinde%20Maurice-purple)
+![Rust](https://img.shields.io/badge/core-Rust-orange) ![llama.cpp](https://img.shields.io/badge/AI-llama.cpp%20GGUF-blue) ![Release](https://img.shields.io/badge/release-v1.1.0-22d3ee) ![Mode](https://img.shields.io/badge/architecture-Pure%20Standalone-brightgreen) ![Author](https://img.shields.io/badge/author-Arinde%20Maurice-purple)
 
-### Direct Platform Downloads (`v1.0.0`)
+### Direct Platform Downloads (`v1.1.0` — Pure Standalone Suite)
 
-[![Windows 10/11](https://img.shields.io/badge/Windows_10%2F11-RAINA--Setup--1.0.0.exe-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe)
-[![macOS](https://img.shields.io/badge/macOS_13%2B-RAINA--1.0.0--macOS.dmg-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-macOS.dmg)
-[![Linux .deb](https://img.shields.io/badge/Linux_(Ubuntu%2FDebian)-RAINA_1.0.0_amd64.deb-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA_1.0.0_amd64.deb)
+> **Pure Standalone Strategy:** Right now **Windows, macOS, Linux, Android, and iOS** all operate as **100% independent standalones**. Joining/intersecting devices together is planned for a future release.
+
+[![Android](https://img.shields.io/badge/Android_8.0%2B-RAINA--Mobile--1.1.0.apk-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Mobile-1.1.0.apk)
+[![iOS](https://img.shields.io/badge/iOS_16%2B-RAINA--iOS--1.1.0.ipa_%2F_WebApp-5856D6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-iOS-1.1.0-Unsigned.ipa)
+[![macOS](https://img.shields.io/badge/macOS_13%2B-RAINA--macOS-111111?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-macOS.dmg)
+[![Windows 10/11](https://img.shields.io/badge/Windows_10%2F11-RAINA--Setup-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Setup-1.0.0.exe)
+[![Linux .deb](https://img.shields.io/badge/Linux_(Ubuntu%2FDebian)-RAINA_amd64.deb-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA_1.0.0_amd64.deb)
 [![Linux AppImage](https://img.shields.io/badge/Linux_(Universal)-RAINA--x86__64.AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-1.0.0-Linux-x86_64.AppImage)
-[![Android](https://img.shields.io/badge/Android_8.0%2B-RAINA--Mobile--1.0.0.apk-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Mobile-1.0.0.apk)
-[![iOS](https://img.shields.io/badge/iOS_16%2B-RAINA--iOS--1.0.0.ipa_%2F_WebApp-5856D6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-iOS-1.0.0-Unsigned.ipa)
 
-*Created and signed by **Arinde Maurice** · [View All v1.0.0 Release Assets](https://github.com/arindemaurice/RAINA/releases/tag/v1.0.0)*
+*Created and signed by **Arinde Maurice** · [View v1.1.0 Release Assets](https://github.com/arindemaurice/RAINA/releases/tag/v1.1.0)*
 
 </div>
 
@@ -81,19 +83,19 @@
   ./dist/linux/RAINA-1.0.0-Linux-x86_64.run
   ```
 
-### 4. `Android 8.0+` — Standalone Phone Management System + Floating Mini-Icon + On-Demand PC Link
-1. Download [**RAINA-Mobile-1.0.0.apk**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-Mobile-1.0.0.apk) onto your Android phone and tap to install (*Allow "Install unknown apps"* if prompted).
-2. **Standalone Phone Management System:** Manage your phone 100% offline right from RAINA:
-   - **Live Telemetry & Compact Robot Icon:** Compact `86dp` animated RAINA icon (resizable down to `56dp` in Settings) right beside real-time **Battery % & Temperature (°C)**, **RAM usage**, and **Internal Storage**.
-   - **Phone Tools:** **📱 Apps Manager** (search, launch, or open App Info/Uninstall for any phone app), **🧹 Clean RAM/Cache**, **📂 Phone Files** (Downloads, Documents, Pictures), **🔊 Phone Audio** (Media/Ring/Alarm sliders), **🧠 Local Memories**, plus one-tap **Wi-Fi, Bluetooth, Display, Battery Saver, Storage, and Alarms** panels.
-3. **Smaller Floating Mini-Icon Over Other Phone Apps (`◉ Mini`):**
-   - Tap **`◉ Mini`** in the top header (grant *"Display over other apps"* once) to shrink RAINA into a **small `54dp` draggable floating icon** over any app on your phone. Tap the floating icon anytime to talk; long-press to dismiss.
-4. **Connect to PC at Your Own Time (`🖥`  Small Header Icon):**
-   - RAINA stays in Phone-Only mode until **you** tap the small **`🖥`** icon in the top-right header while sharing Wi-Fi with your PC—linking/disconnecting cleanly on demand!
+### 4. `Android 8.0+` — Pure Standalone Mobile AI & Phone Management System (`v1.1.0`)
+1. Download [**RAINA-Mobile-1.1.0.apk**](https://github.com/arindemaurice/RAINA/releases/download/v1.1.0/RAINA-Mobile-1.1.0.apk) (or [`dist/android/RAINA-Mobile-1.1.0.apk`](dist/android/RAINA-Mobile-1.1.0.apk)) and tap to install.
+   - **Direct In-Place Update:** Phones that already installed an earlier version (`v1.0.0` / `v0.5.0`) update directly over the existing app (`com.arindemaurice.raina`, `versionCode 8`, identical Arinde Maurice signing key)—all memories, profiles, and settings are preserved!
+2. **Automatic Online/Offline Dual Pipeline (Mobile Exception):**
+   - **When Online (Wi-Fi or Mobile Data):** Automatically switches voice recognition to the high-accuracy **online audio pipe** and routes reasoning through the multi-tier **Open-Source Llama client** (`127.0.0.1` local Llama → optional custom endpoint → zero-config open-source relay → live open knowledge synthesis).
+   - **When Offline:** Seamlessly switches back to on-device voice and the expanded standalone brain (coding, science, unit converter, notes, memories, timers, apps, anti-repetition ring buffer—never loops or repeats canned intros!).
+3. **In-App Updates (`⬇`) & Floating Mini-Icon (`◉ Mini`):**
+   - Tap **`⬇`** anytime to check GitHub Releases and install updates in place.
+   - Tap **`◉ Mini`** to shrink RAINA into a small `54dp` draggable floating icon over any phone app.
 
-### 5. `iOS / iPadOS 16+` — Standalone Offline iPhone App
-- **Option A — Native `.ipa` (AltStore / SideStore / Sideloadly):** Download [**RAINA-iOS-1.0.0-Unsigned.ipa**](https://github.com/arindemaurice/RAINA/releases/download/v1.0.0/RAINA-iOS-1.0.0-Unsigned.ipa) and sideload with your Apple ID.
-- **Option B — Instant No-Computer Offline Install:** Open [`dist/ios/RAINA-iOS-Standalone.html`](dist/ios/RAINA-iOS-Standalone.html) (or `http://<PC-WIFI-IP>:8765` once on shared Wi-Fi) in Safari and tap **Share → Add to Home Screen**.
+### 5. `iOS 16+ & macOS 13+` — Pure Standalone Multiplatform SwiftUI & Web App
+- **Option A — Native SwiftUI (`.ipa` for iPhone/iPad & `RAINA_macOS` for Mac):** Works cleanly on **both iOS and macOS** as pure standalones (`apps/ios_companion/project.yml`) with online/offline adaptive Open-Source Llama + Voice Pipe switching.
+- **Option B — Instant No-Install Standalone File:** Open [`dist/ios/RAINA-iOS-Standalone.html`](dist/ios/RAINA-iOS-Standalone.html) in Safari or Chrome on iOS or macOS (tap **Share → Add to Home Screen** on iPhone).
 
 ---
 
