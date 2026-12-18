@@ -45,6 +45,7 @@ from apps.desktop_companion.voice_engine import (
     ROBOT_STATES,
     RainaVoiceManager,
     clean_for_speech,
+    compute_speech_band_ratio,
     match_wake_phrase,
     normalize_stt_transcript,
     preprocess_audio_pcm,
@@ -264,29 +265,68 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
 
         html = build_standalone_ios_html(b"\x89PNG\r\n\x1a\n")
         self.assertIn("data:image/png;base64,", html)
-        self.assertIn("standaloneReply(", html)
-        self.assertIn("checkSharedWifi(", html)
+        self.assertIn("queryOnlineLlama(", html)
+        self.assertIn("offlineFallbackReply(", html)
+        self.assertIn("navigator.onLine", html)
         self.assertNotIn("Enter your PC IP", html)
+        self.assertNotIn("setInterval(checkSharedWifi", html)
+        self.assertNotIn('"" + t + ""', html)
 
-        android_wifi = (
-            PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina" / "WifiPeerDiscovery.java"
-        ).read_text(encoding="utf-8")
+        # Android pure standalone + Online Open-Source Llama + In-Place Updater
+        android_root = PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina"
+        android_wifi = (android_root / "WifiPeerDiscovery.java").read_text(encoding="utf-8")
         self.assertIn("TRANSPORT_WIFI", android_wifi)
         self.assertIn("RAINA_DISCOVER_V1", android_wifi)
 
-        android_mgr = (
-            PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina" / "PhoneSystemManager.java"
-        ).read_text(encoding="utf-8")
-        android_float = (
-            PROJECT_ROOT / "apps" / "android_companion" / "src" / "com" / "arindemaurice" / "raina" / "FloatingRobotService.java"
-        ).read_text(encoding="utf-8")
+        android_online = (android_root / "OnlineLlamaClient.java").read_text(encoding="utf-8")
+        self.assertIn("gpt-oss-20b", android_online)
+        self.assertIn("wikipedia.org", android_online)
+
+        android_updater = (android_root / "AppUpdateChecker.java").read_text(encoding="utf-8")
+        self.assertIn("releases/latest", android_updater)
+
+        android_provider = (android_root / "RainaApkFileProvider.java").read_text(encoding="utf-8")
+        self.assertIn("com.arindemaurice.raina.apkprovider", android_provider)
+
+        android_brain = (android_root / "RainaStandaloneBrain.java").read_text(encoding="utf-8")
+        self.assertNotIn("I can calculate math, launch your phone apps, check phone battery/RAM/storage, set timers", android_brain)
+        self.assertIn("OnlineLlamaClient.query", android_brain)
+        self.assertIn("rememberAndDedupe", android_brain)
+
+        android_main = (android_root / "MainActivity.java").read_text(encoding="utf-8")
+        self.assertIn("SpeechRecognizer.createSpeechRecognizer", android_main)
+        self.assertIn("EXTRA_PREFER_OFFLINE", android_main)
+        self.assertIn("AppUpdateChecker.checkAndPromptUpdate", android_main)
+
+        android_mgr = (android_root / "PhoneSystemManager.java").read_text(encoding="utf-8")
+        android_float = (android_root / "FloatingRobotService.java").read_text(encoding="utf-8")
         self.assertIn("listLaunchableApps", android_mgr)
         self.assertIn("cleanAppCacheAndOptimize", android_mgr)
         self.assertIn("TYPE_APPLICATION_OVERLAY", android_float)
 
+        # iOS & macOS multiplatform SwiftUI pure standalone contract
+        ios_brain = (PROJECT_ROOT / "apps" / "ios_companion" / "RainaIOSApp" / "RainaStandaloneBrain.swift").read_text(encoding="utf-8")
+        self.assertIn("#if canImport(UIKit)", ios_brain)
+        self.assertIn("#elseif canImport(AppKit)", ios_brain)
+        self.assertIn("gpt-oss-20b", ios_brain)
+        self.assertIn("NWPathMonitor", ios_brain)
+
+        ios_stage = (PROJECT_ROOT / "apps" / "ios_companion" / "RainaIOSApp" / "RobotStageView.swift").read_text(encoding="utf-8")
+        self.assertIn("NSImage", ios_stage)
+        self.assertIn("UIImage", ios_stage)
+
+        ios_proj = (PROJECT_ROOT / "apps" / "ios_companion" / "project.yml").read_text(encoding="utf-8")
+        self.assertIn("RAINA_macOS", ios_proj)
+        self.assertIn('macOS: "13.0"', ios_proj)
+
         ios_wifi = (PROJECT_ROOT / "apps" / "ios_companion" / "RainaIOSApp" / "WifiPeerSync.swift").read_text(encoding="utf-8")
         self.assertIn("requiredInterfaceType: .wifi", ios_wifi)
         self.assertIn("RAINA_DISCOVER_V1", ios_wifi)
+        self.assertIn("?? false", ios_wifi)
+
+        # Desktop pure standalone default (zero automatic cross-device intersection)
+        from apps.desktop_companion.database_store import DEFAULT_SETTINGS
+        self.assertFalse(DEFAULT_SETTINGS["mobile.bridge_enabled"])
 
     def test_10_tcltk_runtime_path_resolver_and_spec_configuration(self) -> None:
         import os
@@ -580,6 +620,60 @@ class TestRainaSection10AcceptanceSuite(unittest.TestCase):
                 self.assertIn('self.voice.set_state("listening")', wake_src)
             finally:
                 bridge.shutdown()
+                vm.shutdown()
+                db.close()
+
+
+    def test_15_stt_transcript_cleanup_no_broad_corruption_and_noise_focus(self) -> None:
+        """Regression tests for Issues #35, #33, and #32:
+        - Targeted phonetic normalization MUST NOT corrupt legitimate words in normal sentences.
+        - Background mid-sentence mentions MUST NOT falsely trigger strict wake detection.
+        - Speech-band energy ratio separates human voice from rumble & high-frequency hiss.
+        - Clean 80 Hz HPF + smooth frame-level soft-knee DSP preserves speech integrity.
+        - Privacy-safe diagnostics are returned by `transcribe_pcm_detailed`."""
+        import numpy as np
+
+        # 1. Legitimate words stay completely intact (#35)
+        self.assertEqual(normalize_stt_transcript("What is the weather in Reno tomorrow?"), "What is the weather in Reno tomorrow?")
+        self.assertEqual(normalize_stt_transcript("I need a personal trainer for strength training"), "I need a personal trainer for strength training")
+        self.assertEqual(normalize_stt_transcript("Check the rain forecast"), "Check the rain forecast")
+        self.assertEqual(normalize_stt_transcript("Open Notepad right now"), "Open Notepad right now")
+        self.assertEqual(normalize_stt_transcript("My friend Rena called me"), "My friend Rena called me")
+
+        # 2. Wake-context phonetic normalization still maps cleanly to RAINA
+        self.assertEqual(normalize_stt_transcript("Hello Reno, what time is it?"), "Hello RAINA, what time is it?")
+        self.assertEqual(normalize_stt_transcript("Hey Trainer explain recursion"), "Hey RAINA explain recursion")
+        self.assertEqual(normalize_stt_transcript("Ok Rayna open Chrome"), "Ok RAINA open Chrome")
+
+        # 3. Strict background wake monitor ignores mid-sentence mentions in neighboring chatter (#32)
+        self.assertEqual(match_wake_phrase("The guy yesterday said hey raina loudly", "Hello RAINA", strict_start=True), (False, ""))
+        self.assertEqual(match_wake_phrase("Hello RAINA, check my battery", "Hello RAINA", strict_start=True), (True, "check my battery"))
+
+        # 4. Speech-band ratio separates voice-band tone (500 Hz) from sub-80 Hz rumble (40 Hz) and hiss (6000 Hz) (#33)
+        t = np.arange(480, dtype=np.float32) / 16000.0
+        voice_tone = 0.2 * np.sin(2.0 * np.pi * 500.0 * t)
+        rumble_tone = 0.2 * np.sin(2.0 * np.pi * 40.0 * t)
+        hiss_tone = 0.2 * np.sin(2.0 * np.pi * 6000.0 * t)
+        self.assertGreater(compute_speech_band_ratio(voice_tone), 0.85)
+        self.assertLess(compute_speech_band_ratio(rumble_tone), 0.15)
+        self.assertLess(compute_speech_band_ratio(hiss_tone), 0.15)
+
+        # 5. Clean 80 Hz HPF removes rumble while preserving 500 Hz speech energy (no pre-emphasis distortion!)
+        sig = (voice_tone + rumble_tone).astype(np.float32)
+        cleaned = preprocess_audio_pcm(np.tile(sig, 20), noise_suppression=True, noise_floor=0.005)
+        self.assertEqual(cleaned.dtype, np.float32)
+        self.assertGreater(compute_speech_band_ratio(cleaned[:4096]), 0.80)
+
+        # 6. Diagnostics metadata structure returned even for short audio (zero audio saved/uploaded)
+        with tempfile.TemporaryDirectory() as tmp:
+            db = RainaDatabase(Path(tmp) / "diag.db")
+            vm = RainaVoiceManager(db, PROJECT_ROOT)
+            try:
+                short_diag = vm.recognizer.transcribe_pcm_detailed(np.zeros(400, dtype=np.float32), beam_size=1)
+                for key in ("text", "model", "latency_ms", "avg_logprob", "no_speech_prob", "snr_db", "rejected_reason"):
+                    self.assertIn(key, short_diag)
+                self.assertEqual(short_diag["rejected_reason"], "too_short")
+            finally:
                 vm.shutdown()
                 db.close()
 

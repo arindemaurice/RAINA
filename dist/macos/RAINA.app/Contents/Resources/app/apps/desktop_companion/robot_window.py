@@ -312,10 +312,11 @@ class RainaDesktopRobot:
 
         # --- 3. System Tray + Mobile Wi-Fi Companion + Local "Hello RAINA" Wake-Word + Async Warm-Up ---
         self._start_tray()
-        try:
-            self.mobile_server.start()
-        except Exception:
-            pass
+        if bool(self.db.get_setting("mobile.bridge_enabled", False)):
+            try:
+                self.mobile_server.start()
+            except Exception:
+                pass
         self.voice.warm_up_async()
         self.voice.start_wake_word_monitor(
             on_wake=lambda rem: self.root.after(0, lambda r=rem: self._on_wake_word_detected(r))
@@ -762,9 +763,9 @@ class RainaDesktopRobot:
                     on_partial=lambda p: self.root.after(
                         0, lambda pt=p: self.show_bubble("Listening…", dictation_text=pt, show_mic_bar=True, duration=25.0)
                     ),
-                    silence_seconds=0.60,
+                    silence_seconds=0.72,
                     initial_wait_seconds=4.6 if is_followup else 5.8,
-                    include_preroll_seconds=include_preroll,
+                    include_preroll_seconds=max(include_preroll, 0.35),
                 )
                 self.is_listening = False
                 self.mic_level = 0.0

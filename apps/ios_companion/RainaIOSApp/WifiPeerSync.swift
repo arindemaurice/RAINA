@@ -22,7 +22,8 @@ final class WifiPeerSync: ObservableObject {
         let pose: String
     }
 
-    @Published var syncEnabled: Bool = (UserDefaults.standard.object(forKey: "raina.wifiSyncEnabled") as? Bool) ?? true {
+    /// Pure Standalone v1.1.0: Cross-device sync is deferred to a future release (disabled by default).
+    @Published var syncEnabled: Bool = (UserDefaults.standard.object(forKey: "raina.wifiSyncEnabled") as? Bool) ?? false {
         didSet {
             UserDefaults.standard.set(syncEnabled, forKey: "raina.wifiSyncEnabled")
             if !syncEnabled { peer = nil }

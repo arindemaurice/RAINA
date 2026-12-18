@@ -367,7 +367,28 @@ class RainaSettingsMonitorWindow:
             wk_row2, text="Noise & Echo Suppression", variable=self._var_ns,
             command=lambda: self.db.set_setting("voice.noise_suppression", bool(self._var_ns.get())),
             bg=BG_CARD, fg=CYAN_SOFT, selectcolor=BG_INPUT, activebackground=BG_CARD, font=("Segoe UI", 8), cursor="hand2"
+        ).pack(side="left", padx=(0, 8))
+
+        self._var_focus = tk.BooleanVar(value=bool(s.get("voice.focus_mode", True)))
+        tk.Checkbutton(
+            wk_row2, text="Noisy Room Focus", variable=self._var_focus,
+            command=lambda: self.db.set_setting("voice.focus_mode", bool(self._var_focus.get())),
+            bg=BG_CARD, fg=GREEN, selectcolor=BG_INPUT, activebackground=BG_CARD, font=("Segoe UI", 8), cursor="hand2"
         ).pack(side="left")
+
+        stt_row = tk.Frame(vbox, bg=BG_CARD)
+        stt_row.pack(fill="x", pady=(2, 1))
+        tk.Label(stt_row, text="STT Model", fg=TEXT_MUTED, bg=BG_CARD, width=14, anchor="w", font=("Segoe UI", 8)).pack(side="left")
+        self._stt_model_var = tk.StringVar(value=str(s.get("voice.stt_model", "auto")))
+        stt_cb = ttk.Combobox(stt_row, textvariable=self._stt_model_var, values=["auto", "base.en", "tiny.en", "small.en"], state="readonly", width=10, style="Raina.TCombobox", font=("Segoe UI", 8))
+        stt_cb.pack(side="left", padx=(0, 10))
+        stt_cb.bind("<<ComboboxSelected>>", lambda _e: self.db.set_setting("voice.stt_model", self._stt_model_var.get()))
+
+        tk.Label(stt_row, text="Wake Filter:", fg=TEXT_MUTED, bg=BG_CARD, font=("Segoe UI", 8)).pack(side="left", padx=(0, 4))
+        self._wake_sens_var = tk.StringVar(value=str(s.get("voice.wake_sensitivity", "balanced")))
+        ws_cb = ttk.Combobox(stt_row, textvariable=self._wake_sens_var, values=["strict", "balanced", "sensitive"], state="readonly", width=10, style="Raina.TCombobox", font=("Segoe UI", 8))
+        ws_cb.pack(side="left")
+        ws_cb.bind("<<ComboboxSelected>>", lambda _e: self.db.set_setting("voice.wake_sensitivity", self._wake_sens_var.get()))
 
         # --- 3. AI Engine Configuration & Local Model Management ---
         aibox = self._section("AI ENGINE CONFIGURATION & LOCAL MODEL MANAGEMENT")
@@ -612,16 +633,15 @@ class RainaSettingsMonitorWindow:
                 padx=5, pady=2, font=("Segoe UI", 7, "bold"), cursor="hand2"
             ).pack(side="left", padx=1)
 
-        # --- 7. Recent Activity Log & Mobile Companion Link ---
-        log_box = self._section("RECENT ACTIVITY LOG & MOBILE LAN LINK")
+        # --- 7. Recent Activity Log & Standalone Mode ---
+        log_box = self._section("RECENT ACTIVITY LOG & STANDALONE MODE")
         phone_row = tk.Frame(log_box, bg=BG_CARD)
         phone_row.pack(fill="x", pady=(0, 4))
-        phone_url = self.robot.mobile_server.url()
-        tk.Label(phone_row, text=f"📱 Mobile Companion URL: {phone_url}", fg=CYAN_SOFT, bg=BG_CARD, font=("Segoe UI", 7, "bold"), anchor="w").pack(side="left")
-        tk.Button(
-            phone_row, text="📋 Copy Link", command=lambda u=phone_url: self._copy_phone_url(u),
-            bg=BG_INPUT, fg=GREEN, relief="flat", padx=6, pady=1, font=("Segoe UI", 7, "bold"), cursor="hand2"
-        ).pack(side="right")
+        tk.Label(
+            phone_row,
+            text="Standalone Desktop Mode · Cross-device joining planned for a future release",
+            fg=CYAN_SOFT, bg=BG_CARD, font=("Segoe UI", 7, "bold"), anchor="w",
+        ).pack(side="left")
 
         self._activity_text = tk.Text(
             log_box, height=4, bg=BG_INPUT, fg=TEXT_MAIN, relief="flat", wrap="word",

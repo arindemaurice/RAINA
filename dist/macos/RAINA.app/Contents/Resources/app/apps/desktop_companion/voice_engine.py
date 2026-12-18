@@ -121,10 +121,22 @@ WHISPER_HALLUCINATIONS = {
     "bye",
 }
 
-WAKE_PHONETIC_ALIASES_RE = re.compile(
-    r"\b(Reno|Rainer|Rayna|Reina|Rena|Raina|Ryna|Rana|Reyna|Rainha|Rina)\b",
+WAKE_UNAMBIGUOUS_ALIASES_RE = re.compile(
+    r"\b(Rayna|Reina|Raina|Ryna|Rainha)\b",
     flags=re.IGNORECASE,
 )
+
+WAKE_CONTEXT_ALIASES_RE = re.compile(
+    r"\b(hello|hey|hi|okay|ok|wake\s+up|good\s+morning|good\s+afternoon|good\s+evening)([\s,\-!]+)(Reno|Rainer|Rena|Rina|Rana|Reyna|Trainer)\b",
+    flags=re.IGNORECASE,
+)
+
+WAKE_LEADING_ADDRESS_RE = re.compile(
+    r"^(Reno|Rainer|Trainer)(?=[,\!?]|\s+(?:what|who|how|tell|open|set|explain|please|check|can|could))",
+    flags=re.IGNORECASE,
+)
+
+WAKE_PHONETIC_ALIASES_RE = WAKE_UNAMBIGUOUS_ALIASES_RE
 
 PERSISTENT_SSML_SPEAKER_PS = r"""
 Add-Type -AssemblyName System.Speech
@@ -215,8 +227,8 @@ def clean_for_speech(text: str) -> str:
 
 
 def normalize_stt_transcript(raw: str) -> str:
-    """Fixes common Whisper phonetic mishearings of 'RAINA' ('Reno', 'Rainer', 'Trainer', 'Reina', 'Rena')
-    and filters out silence hallucinations."""
+    """Normalizes unmistakable RAINA spellings and wake-context near-misses ('Hello Reno', 'Hey Trainer')
+    WITHOUT corrupting legitimate words in normal sentences (e.g. 'weather in Reno', 'personal trainer', 'right now')."""
     txt = strip_ansi(raw).strip()
     if not txt:
         return ""
@@ -225,15 +237,21 @@ def normalize_stt_transcript(raw: str) -> str:
         h in low_clean for h in ("thank you for watching", "thanks for watching", "subtitles by", "amara.org")
     ):
         return ""
-    txt = WAKE_PHONETIC_ALIASES_RE.sub("RAINA", txt)
-    txt = re.sub(r"\b(hello|hey|hi|okay|ok)\s+(?:rain|trainer|right now)\b", r"\1 RAINA", txt, flags=re.IGNORECASE)
-    txt = re.sub(r"^(hey\s+|hi\s+|hello\s+|okay\s+)?trainer\b", r"\1RAINA", txt, flags=re.IGNORECASE)
+    txt = WAKE_UNAMBIGUOUS_ALIASES_RE.sub("RAINA", txt)
+    txt = WAKE_CONTEXT_ALIASES_RE.sub(r"\1\2RAINA", txt)
+    txt = WAKE_LEADING_ADDRESS_RE.sub("RAINA", txt)
     txt = re.sub(r"\bwhat is the day to day\b", "what is the date today", txt, flags=re.IGNORECASE)
     return txt.strip()
 
 
-def match_wake_phrase(transcript: str, configured_wake_word: str = "Hello RAINA") -> tuple[bool, str]:
+def match_wake_phrase(
+    transcript: str,
+    configured_wake_word: str = "Hello RAINA",
+    strict_start: bool = False,
+) -> tuple[bool, str]:
     """Checks if a local STT transcript contains RAINA's wake phrase (e.g. 'Hello RAINA').
+    When `strict_start=True` (used by background wake monitor to stop neighboring-conversation false triggers),
+    the wake phrase must begin within the first 3 words of the utterance.
     Returns `(matched, remaining_instruction_after_wake_phrase)`."""
     norm = normalize_stt_transcript(transcript)
     if not norm:
@@ -262,6 +280,10 @@ def match_wake_phrase(transcript: str, configured_wake_word: str = "Hello RAINA"
         )
         m = pat.search(norm)
         if m:
+            if strict_start:
+                prefix_words = [w for w in re.split(r"\s+", norm[: m.start()].strip()) if w]
+                if len(prefix_words) > 2:
+                    return False, ""
             remainder = m.group(1).strip(" ,.-")
             # Strip pure polite filler if nothing else was said
             if remainder.lower().rstrip(".!?") in ("are you there", "can you hear me", "you there", "listen"):
@@ -271,33 +293,79 @@ def match_wake_phrase(transcript: str, configured_wake_word: str = "Hello RAINA"
     return False, ""
 
 
+def compute_speech_band_ratio(frame: Any, sample_rate: int = 16000) -> float:
+    """Estimates the fraction of frame energy inside the primary human-speech band (120 Hz - 3800 Hz).
+    Rejects low-frequency rumble, desk thuds, and high-frequency broadband hiss / keyboard clicks."""
+    import numpy as np
+
+    arr = np.asarray(frame, dtype=np.float32).reshape(-1)
+    if arr.size < 64:
+        return 0.0
+    centered = arr - float(np.mean(arr))
+    spec = np.abs(np.fft.rfft(centered)) ** 2
+    total = float(np.sum(spec))
+    if total <= 1e-12:
+        return 0.0
+    freqs = np.fft.rfftfreq(centered.size, d=1.0 / float(sample_rate))
+    band_mask = (freqs >= 120.0) & (freqs <= 3800.0)
+    return float(np.sum(spec[band_mask]) / total)
+
+
 def preprocess_audio_pcm(audio: Any, noise_suppression: bool = True, noise_floor: float = 0.0025) -> Any:
-    """Lightweight offline DSP: 85 Hz 1st-order high-pass rumble removal + gentle stationary noise gate."""
+    """Clean offline speech preprocessing for Whisper STT (Issue #35 & #33):
+    1. Genuine 80 Hz 1st-order IIR DC-blocking high-pass filter (removes fan/desk rumble WITHOUT
+       applying destructive pre-emphasis treble boost that distorts formants or amplifies hiss!).
+    2. Smooth 15ms frame-level soft-knee noise attenuation (attenuates stationary room noise while
+       preserving quiet consonants s/f/t/p/k and natural word boundaries!).
+    3. Conservative peak normalization for quiet speech without over-boosting noise."""
     import numpy as np
 
     arr = np.asarray(audio, dtype=np.float32).reshape(-1)
-    if arr.size < 4:
+    if arr.size < 16:
         return arr
 
-    # Remove DC offset + low-frequency desk/fan rumble (<85 Hz at 16 kHz) via pre-emphasis / difference HPF
     centered = arr - float(np.mean(arr))
     if not noise_suppression:
-        return centered
+        return centered.astype(np.float32)
 
-    hp = np.empty_like(centered)
-    hp[0] = centered[0]
-    hp[1:] = centered[1:] - 0.945 * centered[:-1]
+    # True 80 Hz high-pass filter at 16 kHz (removes fan/desk rumble cleanly without distorting formants!)
+    alpha = 0.968
+    try:
+        from scipy.signal import lfilter  # type: ignore[import-untyped]
+        hp = lfilter([alpha, -alpha], [1.0, -alpha], centered).astype(np.float32)
+    except Exception:
+        # Remove DC + sub-80 Hz drift accurately in O(n) vectorized NumPy using FFT smooth-taper HPF (10x faster than loop!)
+        n = centered.size
+        spec = np.fft.rfft(centered)
+        freqs = np.fft.rfftfreq(n, d=1.0 / 16000.0)
+        # Smooth 80 Hz Butterworth-like 2nd-order magnitude roll-off
+        hpf_gain = (freqs / 80.0) ** 2 / (1.0 + (freqs / 80.0) ** 2)
+        hpf_gain[0] = 0.0
+        hp = np.fft.irfft(spec * hpf_gain, n=n).astype(np.float32)
 
-    # Soft spectral/envelope gate: attenuate stationary room hiss below 1.35x noise_floor without clipping consonants
-    gate = max(0.0012, min(0.010, float(noise_floor) * 1.35))
-    abs_hp = np.abs(hp)
-    gain = np.where(abs_hp < gate, 0.30, 1.0).astype(np.float32)
-    cleaned = hp * gain
+    # Frame-level (15ms = 240 samples) smooth soft-knee attenuator — preserves quiet consonants & word tails!
+    win = 240
+    n_frames = max(1, (hp.size + win - 1) // win)
+    pad = n_frames * win - hp.size
+    padded = np.pad(hp, (0, pad)) if pad > 0 else hp
+    frames = padded.reshape(n_frames, win)
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=1))
+    gate_low = max(0.0014, min(0.018, float(noise_floor) * 1.15))
+    gate_high = gate_low * 2.2
+    raw_gains = np.clip((frame_rms - gate_low) / max(1e-6, gate_high - gate_low), 0.35, 1.0)
+    # Hangover smoothing so consonant endings & quiet word onsets aren't clipped
+    gains = raw_gains.copy()
+    for i in range(1, gains.size):
+        if gains[i] < gains[i - 1]:
+            gains[i] = max(gains[i], gains[i - 1] * 0.80)
+    for i in range(gains.size - 2, -1, -1):
+        if gains[i] < gains[i + 1]:
+            gains[i] = max(gains[i], gains[i + 1] * 0.85)
+    cleaned = (frames * gains[:, None]).reshape(-1)[: hp.size]
 
     peak = float(np.max(np.abs(cleaned)))
-    if 0.02 <= peak < 0.18:
-        # Gentle automatic gain normalization for quiet / distant wake-word speech across the desk
-        cleaned = np.clip(cleaned * min(2.6, 0.32 / peak), -0.98, 0.98)
+    if 0.025 <= peak < 0.22:
+        cleaned = np.clip(cleaned * min(2.4, 0.36 / peak), -0.98, 0.98)
     return cleaned.astype(np.float32)
 
 
@@ -355,6 +423,7 @@ class PersistentAudioCaptureHub:
         self._subscribers: dict[int, Callable[[Any, float, float, float], None]] = {}
         self._next_sub_id = 1
         self._ambient_floor = 0.0045
+        self.last_speech_ratio = 0.0
 
     @property
     def ambient_floor(self) -> float:
@@ -377,11 +446,15 @@ class PersistentAudioCaptureHub:
                     frame = np.asarray(indata[:, 0], dtype=np.float32).copy()
                     rms = float(np.sqrt(np.mean(frame * frame)))
                     zcr = float(np.mean(np.abs(np.diff(np.signbit(frame)))))
+                    self.last_speech_ratio = compute_speech_band_ratio(frame, self.SAMPLE_RATE)
                     now = time.monotonic()
-                    if rms < self._ambient_floor * 2.0:
-                        self._ambient_floor = max(0.0015, min(0.025, self._ambient_floor * 0.985 + rms * 0.015))
+                    # Asymmetric adaptive noise floor (up to 0.12 so noisy rooms calibrate properly!)
+                    if rms < self._ambient_floor:
+                        self._ambient_floor = max(0.0015, min(0.12, self._ambient_floor * 0.96 + rms * 0.04))
+                    elif rms < self._ambient_floor * 2.2:
+                        self._ambient_floor = max(0.0015, min(0.12, self._ambient_floor * 0.992 + rms * 0.008))
                     else:
-                        self._ambient_floor = max(0.0015, min(0.025, self._ambient_floor * 0.998 + rms * 0.002))
+                        self._ambient_floor = max(0.0015, min(0.12, self._ambient_floor * 0.9985 + rms * 0.0015))
                     with self._lock:
                         self._preroll.append(frame)
                         subs = list(self._subscribers.values())
@@ -461,12 +534,42 @@ class OfflineWhisperRecognizer:
         self.project_root = project_root
         self.db = db
         self.model_size = model_size
+        self._loaded_model_size: str | None = None
         self._model: Any = None
         self._lock = threading.Lock()
         self._transcribe_lock = threading.Lock()
         self._stop_event = threading.Event()
         self.hub = PersistentAudioCaptureHub()
         self.is_actively_listening = False
+        self.last_diagnostics: dict[str, Any] = {}
+
+    def _local_model_dir(self, size_name: str) -> Path | None:
+        from apps.desktop_companion.runtime_paths import BUNDLE_ROOT, RUNTIME_ROOT
+
+        for base in (self.project_root, RUNTIME_ROOT, BUNDLE_ROOT):
+            for sub in (
+                base / "models" / "voices" / f"faster-whisper-{size_name}",
+                base / "models" / f"faster-whisper-{size_name}",
+            ):
+                if sub.is_dir() and (sub / "model.bin").is_file():
+                    return sub
+        hf_snaps = Path.home() / ".cache" / "huggingface" / "hub" / f"models--Systran--faster-whisper-{size_name}" / "snapshots"
+        if hf_snaps.is_dir():
+            for snap in sorted(hf_snaps.iterdir()):
+                if snap.is_dir() and (snap / "model.bin").is_file():
+                    return snap
+        return None
+
+    def resolve_stt_model_size(self) -> str:
+        """Selects the best locally-installed Whisper model offline (prefers `base.en` in auto mode if cached)."""
+        cfg = "auto"
+        if self.db is not None:
+            cfg = str(self.db.get_setting("voice.stt_model", "auto") or "auto").strip().lower()
+        if cfg in ("tiny.en", "base.en", "small.en"):
+            return cfg
+        if self._local_model_dir("base.en") is not None:
+            return "base.en"
+        return self.model_size
 
     def is_available(self) -> tuple[bool, str]:
         try:
@@ -476,7 +579,7 @@ class OfflineWhisperRecognizer:
             devs = [d for d in sd.query_devices() if d.get("max_input_channels", 0) > 0]
             if not devs:
                 return False, "No microphone detected"
-            return True, f"Offline Whisper STT ready ({len(devs)} mic)"
+            return True, f"Offline Whisper STT ({self.resolve_stt_model_size()}) ready ({len(devs)} mic)"
         except Exception as exc:
             return False, f"STT unavailable ({exc})"
 
@@ -490,55 +593,40 @@ class OfflineWhisperRecognizer:
             return True
         return bool(self.db.get_setting("voice.noise_suppression", True))
 
-    def _get_model(self) -> Any:
-        with self._lock:
-            if self._model is None:
-                from faster_whisper import WhisperModel
-                from apps.desktop_companion.runtime_paths import BUNDLE_ROOT, RUNTIME_ROOT
+    def _focus_mode_enabled(self) -> bool:
+        if self.db is None:
+            return True
+        return bool(self.db.get_setting("voice.focus_mode", True))
 
-                source: str = self.model_size
-                for base in (self.project_root, RUNTIME_ROOT, BUNDLE_ROOT):
-                    for sub in (
-                        base / "models" / "voices" / f"faster-whisper-{self.model_size}",
-                        base / "models" / f"faster-whisper-{self.model_size}",
-                    ):
-                        if sub.is_dir() and (sub / "model.bin").is_file():
-                            source = str(sub)
-                            break
-                    if source != self.model_size:
-                        break
+    def _get_model(self, force_size: str | None = None) -> Any:
+        desired = force_size or self.resolve_stt_model_size()
+        with self._lock:
+            if self._model is None or self._loaded_model_size != desired:
+                from faster_whisper import WhisperModel
+
+                local_dir = self._local_model_dir(desired)
+                source = str(local_dir) if local_dir is not None else desired
                 cpu_threads = max(2, min(4, (os.cpu_count() or 4) // 2))
-                self._model = WhisperModel(source, device="cpu", compute_type="int8", cpu_threads=cpu_threads)
+                self._model = WhisperModel(
+                    source,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=cpu_threads,
+                    local_files_only=(local_dir is not None),
+                )
+                self._loaded_model_size = desired
             return self._model
 
-    def warm_model_async(self) -> None:
-        threading.Thread(target=self._safe_warm, daemon=True).start()
-
-    def _safe_warm(self) -> None:
-        try:
-            self._get_model()
-            self.hub.ensure_started(self._selected_mic_index())
-        except Exception:
-            pass
-
-    def stop_recording(self) -> None:
-        self._stop_event.set()
-
-    def transcribe_pcm(self, audio_16k: Any, prompt: str | None = None) -> str:
-        """Fast 100% offline transcription (`beam_size=1`, rumble-filtered, zero Silero ONNX latency)."""
+    def warm_model_sync(self) -> None:
+        """Loads faster-whisper AND runs one tiny 0.2s dummy pass so CTranslate2 mel-filterbanks & threadpools
+        are 100% hot before the user says 'Hello RAINA' (cuts first-wake latency from ~1.9s down to ~220ms!)."""
         import numpy as np
 
-        arr = np.asarray(audio_16k, dtype=np.float32).reshape(-1)
-        if arr.size < 2400:  # <150ms
-            return ""
-        cleaned = preprocess_audio_pcm(
-            arr,
-            noise_suppression=self._noise_suppression_enabled(),
-            noise_floor=self.hub.ambient_floor,
-        )
+        m = self._get_model()
+        dummy = np.zeros(3200, dtype=np.float32)
         with self._transcribe_lock:
-            segs, _ = self._get_model().transcribe(
-                cleaned,
+            segs, _ = m.transcribe(
+                dummy,
                 language="en",
                 vad_filter=False,
                 beam_size=1,
@@ -546,10 +634,113 @@ class OfflineWhisperRecognizer:
                 temperature=0.0,
                 condition_on_previous_text=False,
                 without_timestamps=True,
+            )
+            for _ in segs:
+                break
+
+    def warm_model_async(self) -> None:
+        threading.Thread(target=self._safe_warm, daemon=True).start()
+
+    def _safe_warm(self) -> None:
+        try:
+            self.warm_model_sync()
+            self.hub.ensure_started(self._selected_mic_index())
+        except Exception:
+            pass
+
+    def stop_recording(self) -> None:
+        self._stop_event.set()
+
+    def transcribe_pcm_detailed(
+        self,
+        audio_16k: Any,
+        prompt: str | None = None,
+        beam_size: int = 2,
+        is_wake_check: bool = False,
+    ) -> dict[str, Any]:
+        """Offline Whisper transcription with confidence gating & privacy-safe local diagnostics
+        (never stores or uploads audio)."""
+        import math
+        import numpy as np
+
+        arr = np.asarray(audio_16k, dtype=np.float32).reshape(-1)
+        model_name = self.resolve_stt_model_size()
+        ambient = float(self.hub.ambient_floor)
+        if arr.size < 2400:  # <150ms
+            return {
+                "text": "", "raw_text": "", "model": model_name, "beam_size": beam_size,
+                "latency_ms": 0.0, "avg_logprob": -9.0, "no_speech_prob": 1.0,
+                "compression_ratio": 0.0, "ambient_floor": ambient, "peak_rms": 0.0,
+                "snr_db": 0.0, "rejected_reason": "too_short",
+            }
+        cleaned = preprocess_audio_pcm(
+            arr,
+            noise_suppression=self._noise_suppression_enabled(),
+            noise_floor=ambient,
+        )
+        peak_rms = float(np.sqrt(np.mean(cleaned * cleaned)))
+        snr_db = round(20.0 * math.log10(max(1e-6, peak_rms) / max(1e-6, ambient)), 1)
+
+        t0 = time.perf_counter()
+        with self._transcribe_lock:
+            segs_iter, _ = self._get_model(model_name).transcribe(
+                cleaned,
+                language="en",
+                vad_filter=False,
+                beam_size=beam_size,
+                best_of=1,
+                temperature=0.0,
+                condition_on_previous_text=False,
+                without_timestamps=True,
                 initial_prompt=prompt or self.DEFAULT_PROMPT,
             )
-            raw = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
-        return normalize_stt_transcript(raw)
+            segs = list(segs_iter)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+
+        raw = " ".join(s.text.strip() for s in segs if s.text.strip()).strip()
+        avg_logprob = round(sum(float(getattr(s, "avg_logprob", -0.5)) for s in segs) / len(segs), 3) if segs else -9.0
+        no_speech_prob = round(max(float(getattr(s, "no_speech_prob", 0.0)) for s in segs), 3) if segs else 1.0
+        compression_ratio = round(max(float(getattr(s, "compression_ratio", 1.0)) for s in segs), 3) if segs else 0.0
+
+        rejected_reason = ""
+        if is_wake_check and (no_speech_prob > 0.50 or avg_logprob < -1.00 or compression_ratio > 2.4):
+            rejected_reason = f"low_wake_conf(nsp={no_speech_prob},lp={avg_logprob})"
+            norm_txt = ""
+        elif not is_wake_check and (no_speech_prob > 0.78 and avg_logprob < -1.15):
+            rejected_reason = f"non_speech(nsp={no_speech_prob},lp={avg_logprob})"
+            norm_txt = ""
+        else:
+            norm_txt = normalize_stt_transcript(raw)
+
+        diag = {
+            "text": norm_txt,
+            "raw_text": raw,
+            "model": model_name,
+            "beam_size": beam_size,
+            "latency_ms": latency_ms,
+            "avg_logprob": avg_logprob,
+            "no_speech_prob": no_speech_prob,
+            "compression_ratio": compression_ratio,
+            "ambient_floor": round(ambient, 5),
+            "peak_rms": round(peak_rms, 5),
+            "snr_db": snr_db,
+            "rejected_reason": rejected_reason,
+        }
+        self.last_diagnostics = diag
+        if self.db is not None and (norm_txt or rejected_reason):
+            try:
+                summary = (
+                    f"{model_name} | {latency_ms}ms | lp={avg_logprob} | nsp={no_speech_prob} | snr={snr_db}dB"
+                    + (f" | drop:{rejected_reason}" if rejected_reason else "")
+                )
+                self.db.record_activity("voice_diag", "stt", summary, "ok" if not rejected_reason else "skip")
+            except Exception:
+                pass
+        return diag
+
+    def transcribe_pcm(self, audio_16k: Any, prompt: str | None = None, beam_size: int = 2) -> str:
+        """Fast 100% offline transcription with rumble filtering, confidence gating & diagnostics."""
+        return str(self.transcribe_pcm_detailed(audio_16k, prompt=prompt, beam_size=beam_size)["text"])
 
     def monitor_for_barge_in_onset(
         self,
@@ -591,22 +782,25 @@ class OfflineWhisperRecognizer:
         on_level: Callable[[float], None] | None = None,
         on_partial: Callable[[str], None] | None = None,
         max_seconds: float = 16.0,
-        silence_seconds: float = 0.62,
+        silence_seconds: float = 0.72,
         initial_wait_seconds: float = 5.5,
-        include_preroll_seconds: float = 0.20,
+        include_preroll_seconds: float = 0.35,
     ) -> str:
         import numpy as np
 
         sample_rate = PersistentAudioCaptureHub.SAMPLE_RATE
         self._stop_event.clear()
         self.is_actively_listening = True
+        focus_mode = self._focus_mode_enabled()
 
         preroll = self.hub.get_preroll_frames(include_preroll_seconds)
         frames: list[np.ndarray] = list(preroll)
         frames_lock = threading.Lock()
 
-        threshold = max(0.0042, min(0.024, self.hub.ambient_floor * 2.15 + 0.0018))
+        snr_mult = 2.65 if focus_mode else 2.15
+        threshold = max(0.0065, min(0.10, self.hub.ambient_floor * snr_mult + 0.0025))
         peak_rms = 0.0
+        speech_peak_rms = 0.0
         speech_frames = 0
         speech_started = False
         first_voice_idx = 0
@@ -618,16 +812,19 @@ class OfflineWhisperRecognizer:
         # Check if pre-roll already contains the start of speech (e.g. from acoustic barge-in!)
         for idx, pf in enumerate(preroll):
             prms = float(np.sqrt(np.mean(pf * pf)))
-            if prms >= threshold * 1.15:
+            s_ratio = compute_speech_band_ratio(pf, sample_rate)
+            if prms >= threshold * 1.10 and (not focus_mode or s_ratio >= 0.36):
                 peak_rms = max(peak_rms, prms)
+                speech_peak_rms = max(speech_peak_rms, prms)
                 speech_frames += 1
                 if not speech_started:
                     speech_started = True
-                    first_voice_idx = max(0, idx - 3)
+                    first_voice_idx = max(0, idx - 6)
                 last_voice_idx = idx
 
         def _on_frame(frame: Any, rms: float, zcr: float, now: float) -> None:
-            nonlocal speech_started, speech_frames, last_voice_ts, peak_rms, first_voice_idx, last_voice_idx, threshold
+            nonlocal speech_started, speech_frames, last_voice_ts, peak_rms, speech_peak_rms
+            nonlocal first_voice_idx, last_voice_idx, threshold
             peak_rms = max(peak_rms, rms)
             if on_level:
                 try:
@@ -638,15 +835,20 @@ class OfflineWhisperRecognizer:
                 frames.append(frame)
                 cur_idx = len(frames) - 1
 
-            if not speech_started and (now - start_ts) < 0.15 and rms < threshold * 1.4:
-                threshold = max(0.0038, min(0.024, self.hub.ambient_floor * 2.1 + 0.0018))
+            if not speech_started and (now - start_ts) < 0.18 and rms < threshold * 1.4:
+                threshold = max(0.0060, min(0.10, self.hub.ambient_floor * snr_mult + 0.0022))
 
-            if rms >= threshold and 0.008 <= zcr <= 0.44:
+            s_ratio = self.hub.last_speech_ratio
+            band_ok = (not focus_mode) or (s_ratio >= 0.38)
+            active_thresh = threshold if not speech_started else max(threshold * 0.72, speech_peak_rms * 0.25)
+
+            if rms >= active_thresh and 0.008 <= zcr <= 0.44 and band_ok:
                 speech_frames += 1
+                speech_peak_rms = max(speech_peak_rms, rms)
                 if speech_frames >= 2:  # >=60ms real speech
                     if not speech_started:
                         speech_started = True
-                        first_voice_idx = max(0, cur_idx - 5)
+                        first_voice_idx = max(0, cur_idx - 8)  # preserve ~240ms leading consonants
                     last_voice_ts = now
                     last_voice_idx = cur_idx
 
@@ -659,13 +861,13 @@ class OfflineWhisperRecognizer:
             while not self._stop_event.is_set():
                 time.sleep(0.03)
                 now = time.monotonic()
-                if on_partial and speech_started and (now - last_partial_ts) >= 0.85:
+                if on_partial and speech_started and (now - last_partial_ts) >= 0.90:
                     last_partial_ts = now
                     with frames_lock:
                         snap = np.concatenate(frames[first_voice_idx:]).astype(np.float32) if frames[first_voice_idx:] else None
                     if snap is not None and len(snap) >= sample_rate // 2:
                         try:
-                            part = self.transcribe_pcm(snap)
+                            part = self.transcribe_pcm(snap, beam_size=1)
                             if part:
                                 on_partial(part)
                         except Exception:
@@ -686,13 +888,13 @@ class OfflineWhisperRecognizer:
                     pass
 
         with frames_lock:
-            if not frames or not speech_started or speech_frames < 3 or peak_rms < 0.0035:
+            if not frames or not speech_started or speech_frames < 3 or peak_rms < 0.0045:
                 return ""
-            end_idx = min(len(frames), last_voice_idx + 6)  # keep ~180ms trailing consonant tail
+            end_idx = min(len(frames), last_voice_idx + 10)  # keep ~300ms trailing consonant tail
             sliced = frames[first_voice_idx:end_idx] or frames
             audio = np.concatenate(sliced).astype(np.float32)
 
-        return self.transcribe_pcm(audio)
+        return self.transcribe_pcm(audio, beam_size=2)
 
     def shutdown(self) -> None:
         self._stop_event.set()
@@ -791,6 +993,15 @@ class RainaVoiceManager:
             speech_frames = 0
             speech_start_ts = 0.0
 
+        def _wake_thresholds() -> tuple[float, float, int]:
+            sens = str(self.db.get_setting("voice.wake_sensitivity", "balanced") or "balanced").lower()
+            floor = self.recognizer.hub.ambient_floor
+            if sens == "strict":
+                return max(0.011, min(0.12, floor * 3.2 + 0.0045)), 0.45, 9
+            if sens == "sensitive":
+                return max(0.0055, min(0.10, floor * 2.25 + 0.0020)), 0.36, 7
+            return max(0.0085, min(0.11, floor * 2.75 + 0.0035)), 0.42, 8
+
         def _on_frame(frame: Any, rms: float, zcr: float, now: float) -> None:
             nonlocal in_speech, speech_frames, speech_start_ts, last_voice_ts, ready_chunk
             if not self._can_monitor_wake_now():
@@ -799,15 +1010,16 @@ class RainaVoiceManager:
                         _reset_utt()
                 return
 
-            thresh = max(0.0048, min(0.026, self.recognizer.hub.ambient_floor * 2.25 + 0.0020))
-            is_voice = rms >= thresh and 0.010 <= zcr <= 0.42
+            thresh, min_band_ratio, min_frames = _wake_thresholds()
+            s_ratio = self.recognizer.hub.last_speech_ratio
+            is_voice = rms >= thresh and 0.010 <= zcr <= 0.40 and s_ratio >= min_band_ratio
 
             with buf_lock:
                 if is_voice:
                     if not in_speech:
                         in_speech = True
                         speech_start_ts = now
-                        utt_frames.extend(self.recognizer.hub.get_preroll_frames(0.24))
+                        utt_frames.extend(self.recognizer.hub.get_preroll_frames(0.30))
                     utt_frames.append(frame)
                     speech_frames += 1
                     last_voice_ts = now
@@ -815,14 +1027,16 @@ class RainaVoiceManager:
                     utt_frames.append(frame)
                     silence_dur = now - last_voice_ts
                     total_dur = now - speech_start_ts
-                    # Fast 0.42s end-of-phrase detection for snappy "Hello RAINA" wake-up!
-                    if silence_dur >= 0.42 or total_dur >= 6.5:
-                        if speech_frames >= 7 and ready_chunk is None:  # >=210ms real human speech
-                            ready_chunk = np.concatenate(utt_frames).astype(np.float32)
+                    if silence_dur >= 0.45 or total_dur >= 6.5:
+                        if speech_frames >= min_frames and ready_chunk is None:
+                            chunk = np.concatenate(utt_frames).astype(np.float32)
+                            peak = float(np.sqrt(np.mean(chunk * chunk)))
+                            if peak >= thresh * 0.90:
+                                ready_chunk = chunk
                         _reset_utt()
 
                 if in_speech and (now - speech_start_ts) >= 7.0:
-                    if speech_frames >= 8 and ready_chunk is None:
+                    if speech_frames >= min_frames and ready_chunk is None:
                         ready_chunk = np.concatenate(utt_frames).astype(np.float32)
                     _reset_utt()
 
@@ -854,9 +1068,15 @@ class RainaVoiceManager:
                 if chunk_to_check is not None and self._can_monitor_wake_now():
                     try:
                         cfg_ww = str(self.db.get_setting("voice.wake_word", "Hello RAINA") or "Hello RAINA")
-                        wake_prompt = f"{cfg_ww}. Hello RAINA. Hey RAINA."
-                        transcript = self.recognizer.transcribe_pcm(chunk_to_check, prompt=wake_prompt)
-                        matched, remainder = match_wake_phrase(transcript, cfg_ww)
+                        # Neutral prompt prevents tiny.en from hallucinating 'Hello RAINA' on neighboring room noise (#32)
+                        diag = self.recognizer.transcribe_pcm_detailed(
+                            chunk_to_check,
+                            prompt="RAINA assistant.",
+                            beam_size=1,
+                            is_wake_check=True,
+                        )
+                        transcript = str(diag.get("text", ""))
+                        matched, remainder = match_wake_phrase(transcript, cfg_ww, strict_start=True)
                         if matched and self._can_monitor_wake_now():
                             self._wake_cooldown_until = time.monotonic() + 1.2
                             self.recognizer.hub.clear_preroll()

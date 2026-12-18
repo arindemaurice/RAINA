@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// Main Standalone iOS Interface + Conditional Shared-Wi-Fi PC Sync Bar for RAINA.
+/// Pure Standalone RAINA Interface for BOTH iOS 16+ and macOS 13+.
 /// Author: Arinde Maurice
+///
+/// Cross-device PC/Mobile intersection is intentionally deferred to a future release.
+/// Right now both iOS and macOS run independently with automatic Online Open-Source Llama + Voice Pipe
+/// switching when online and expanded on-device standalone intelligence when offline.
 struct ContentView: View {
     @StateObject private var brain = RainaStandaloneBrain()
-    @StateObject private var wifiSync = WifiPeerSync()
 
     @AppStorage("raina.robotID") private var robotID: String = "raina_classic"
     @AppStorage("raina.accentHex") private var accentHex: String = "#22D3EE"
@@ -29,7 +32,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(wifiSync.peer != nil ? Color.green : Color(hex: accentHex))
+                            .fill(onlinePipeActive ? Color.green : Color(hex: accentHex))
                             .frame(width: 9, height: 9)
                         Text("RAINA")
                             .font(.system(size: 18, weight: .heavy, design: .rounded))
@@ -40,6 +43,13 @@ struct ContentView: View {
                         .foregroundStyle(Color(white: 0.65))
                 }
                 Spacer()
+                Text(onlinePipeActive ? "ONLINE" : "OFFLINE")
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(onlinePipeActive ? Color.green.opacity(0.22) : Color(hex: "#10203A"))
+                    .foregroundStyle(onlinePipeActive ? Color.green : Color(hex: accentHex))
+                    .clipShape(Capsule())
                 Button {
                     showSettings = true
                 } label: {
@@ -51,6 +61,7 @@ struct ContentView: View {
                         .foregroundStyle(Color(hex: accentHex))
                         .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
             }
 
             // 7-Robot Switcher Strip
@@ -68,11 +79,12 @@ struct ContentView: View {
                                 .foregroundStyle(robotID == bot.id ? Color.black : Color.white)
                                 .clipShape(Capsule())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
 
-            // Robot Stage: Tap = Speak/Talk Immediately; Long-Press = Settings
+            // Robot Stage: Tap = Speak Immediately; Long-Press = Settings
             RobotStageView(
                 robotID: robotID,
                 visualState: brain.visualState,
@@ -81,30 +93,6 @@ struct ContentView: View {
                 onOpenSettings: { showSettings = true }
             )
 
-            // Shared-Wi-Fi PC Remote Strip: ONLY shown when iPhone & PC share Wi-Fi!
-            if let peer = wifiSync.peer {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("SHARED WI-FI LINKED TO \(peer.hostname.uppercased()) · \(peer.model)")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.green)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            pcQuickButton("PC Vol+", action: "volume_up")
-                            pcQuickButton("PC Vol-", action: "volume_down")
-                            pcQuickButton("PC Mute", action: "mute")
-                            pcQuickButton("PC Desktop", action: "desktop")
-                            pcQuickButton("PC Screen", action: "screenshot")
-                            pcQuickButton("PC Health", action: "health")
-                            pcQuickButton("PC Sit", action: "pose", value: "sit")
-                            pcQuickButton("PC Walk", action: "pose", value: "walk")
-                        }
-                    }
-                }
-                .padding(9)
-                .background(Color(hex: "#0B1629"))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-
             // Conversation Log
             ScrollViewReader { proxy in
                 ScrollView {
@@ -112,7 +100,9 @@ struct ContentView: View {
                         if brain.history.isEmpty {
                             chatBubble(
                                 role: "assistant",
-                                text: "Hi, I'm RAINA! I work 100% standalone offline on your iPhone—tap me to talk, learn concepts step by step, get coding help, calculate, set timers, or save memories. When we share Wi-Fi with your PC, I'll link up automatically!"
+                                text: onlinePipeActive
+                                    ? "Hey! I'm RAINA in standalone mode with my online open-source Llama & voice pipeline active. Ask me anything or tap my icon to speak."
+                                    : "Hey! I'm RAINA running standalone offline on this device. Tap me to talk, learn, code, calculate, set timers, or save memories!"
                             )
                         }
                         ForEach(brain.history) { turn in
@@ -143,8 +133,9 @@ struct ContentView: View {
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
+                .buttonStyle(.plain)
 
-                TextField("Ask RAINA anything (100% offline ready)...", text: $draftText)
+                TextField("Ask RAINA anything...", text: $draftText)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 12)
                     .frame(height: 42)
@@ -164,9 +155,13 @@ struct ContentView: View {
                         .foregroundStyle(.black)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(12)
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 680)
+        #endif
         .background(Color(hex: "#060D19").ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
             settingsSheet
@@ -175,13 +170,16 @@ struct ContentView: View {
             brain.onSpeechRecognized = { recognized in
                 submitPrompt(recognized)
             }
-            wifiSync.start(brain: brain)
         }
     }
 
+    private var onlinePipeActive: Bool {
+        brain.isOnline && brain.onlineLlamaEnabled
+    }
+
     private var statusSubtitle: String {
-        if let peer = wifiSync.peer {
-            return "Shared Wi-Fi Synced (\(peer.hostname)) · \(brain.configuredStyle)"
+        if onlinePipeActive {
+            return "Standalone · Online Llama & Voice · \(brain.configuredStyle)"
         }
         return "Standalone Offline Mode · \(brain.configuredStyle)"
     }
@@ -200,25 +198,6 @@ struct ContentView: View {
         }
     }
 
-    private func pcQuickButton(_ label: String, action: String, value: String = "") -> some View {
-        Button {
-            Task {
-                if let detail = await wifiSync.sendQuickAction(action: action, value: value), !detail.isEmpty {
-                    brain.appendTurn(role: "assistant", content: detail)
-                    brain.speak(detail)
-                }
-            }
-        } label: {
-            Text(label)
-                .font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color(hex: "#10203A"))
-                .foregroundStyle(Color.green)
-                .clipShape(Capsule())
-        }
-    }
-
     private func submitPrompt(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -226,15 +205,6 @@ struct ContentView: View {
         brain.appendTurn(role: "user", content: trimmed)
 
         Task {
-            let activeStyle = brain.selectResponseStyle(for: trimmed)
-            // Route to PC ONLY if currently sharing Wi-Fi with RAINA Desktop; otherwise 100% standalone offline!
-            if let pcReply = await wifiSync.askDesktopPeer(text: trimmed, style: activeStyle) {
-                await MainActor.run {
-                    brain.appendTurn(role: "assistant", content: pcReply)
-                    brain.speak(pcReply)
-                }
-                return
-            }
             let localReply = await brain.answerStandalone(trimmed)
             await MainActor.run {
                 brain.appendTurn(role: "assistant", content: localReply)
@@ -244,8 +214,24 @@ struct ContentView: View {
     }
 
     private var settingsSheet: some View {
-        NavigationView {
+        NavigationStack {
             Form {
+                Section("Online Open-Source Llama & Voice Pipe") {
+                    Toggle("Auto Online Llama & Voice Pipe", isOn: $brain.onlineLlamaEnabled)
+                    TextField("Optional custom Llama URL (blank = built-in)", text: $brain.customLlamaURL)
+                    TextField("Optional model name", text: $brain.customLlamaModel)
+                    Text("Last source: \(brain.lastSource)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Standalone Profile") {
+                    TextField("Active User Name", text: $brain.activeUserName)
+                    Text("All platforms run independently right now. Cross-device joining is planned for a future release.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Response Style (8 Modes)") {
                     Toggle("Auto-Select Style by Objective", isOn: $brain.autoStyleEnabled)
                     Picker("Default Style", selection: $brain.configuredStyle) {
@@ -269,15 +255,6 @@ struct ContentView: View {
                     }
                 }
 
-                Section("Shared-Wi-Fi Desktop Connection") {
-                    Toggle("Auto-Connect ONLY on Shared Wi-Fi", isOn: $wifiSync.syncEnabled)
-                    Text(wifiSync.peer != nil
-                         ? "Connected on Shared Wi-Fi: \(wifiSync.peer!.hostname) (\(wifiSync.peer!.baseURL))"
-                         : "Currently in 100% Standalone Offline iPhone Mode")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
                 Section("Appearance & Accent") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -293,12 +270,13 @@ struct ContentView: View {
                                         .foregroundStyle(.black)
                                         .clipShape(Capsule())
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
 
-                Section("Saved Local iPhone Memories (\(brain.memories.count))") {
+                Section("Saved Local Memories (\(brain.memories.count))") {
                     if brain.memories.isEmpty {
                         Text("No memories saved yet. Say 'Remember that ...' to save locally.")
                             .foregroundStyle(.secondary)
@@ -309,9 +287,12 @@ struct ContentView: View {
                         .onDelete { offsets in
                             offsets.map { brain.memories[$0].id }.forEach { brain.deleteMemory(id: $0) }
                         }
-                        Button("Clear All Phone Memories", role: .destructive) {
+                        Button("Clear All Memories", role: .destructive) {
                             brain.clearMemories()
                         }
+                    }
+                    Button("Clear Chat History", role: .destructive) {
+                        brain.clearHistory()
                     }
                 }
             }
@@ -322,6 +303,9 @@ struct ContentView: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 540)
+        #endif
         .preferredColorScheme(.dark)
     }
 }

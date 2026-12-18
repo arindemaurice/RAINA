@@ -11,9 +11,10 @@ jobs:
   rust-security-and-workspace:
     name: Rust Workspace & Stage 9 Zero-Cloud Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout RAINA
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run Rust Stage 9 Acceptance & Zero-Cloud Audit
         run: cargo test --test stage9_acceptance_suite --verbose
@@ -22,14 +23,15 @@ jobs:
         run: cargo test --workspace
 
   python-desktop-verification:
-    name: Python Multi-User, Wake-Word & Tcl/Tk Runtime Tests
+    name: Python Multi-User, Wake-Word, STT & Tcl/Tk Runtime Tests
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout RAINA
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.13 (with Tcl/Tk)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -38,5 +40,5 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install Pillow sounddevice numpy mss pystray faster-whisper
 
-      - name: Run Python Acceptance Suite (Tests 01-14)
+      - name: Run Python Acceptance Suite (Tests 01-15)
         run: python -m unittest discover -s tests -v

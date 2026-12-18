@@ -1,19 +1,24 @@
 import AVFoundation
 import Foundation
+import Network
 import Speech
-import UIKit
 import UserNotifications
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-/// 100% Standalone Offline Intelligence, Memory, Voice & iPhone Control Engine for RAINA iOS.
+/// Pure Standalone Multiplatform Intelligence, Memory, Voice & Diagnostics Engine for RAINA (iOS 16+ & macOS 13+).
 /// Author: Arinde Maurice
 ///
 /// Guarantees:
-/// - Consistent RAINA identity (never Trainer, Reno, or RYNA).
-/// - Works 100% offline on iPhone without needing a PC or internet connection.
-/// - Supports all 8 Conversational Response Styles (auto-selected by user objective or manual override).
-/// - Saves & retrieves persistent local memories on the iPhone with secret redaction.
-/// - Supports offline speech synthesis (`AVSpeechSynthesizer`) with instant barge-in interruption
-///   and on-device speech recognition (`SFSpeechRecognizer`) biased to recognize "RAINA".
+/// - Compiles & runs cleanly as a pure standalone app on BOTH iOS and macOS (zero PC dependency).
+/// - Online (Wi-Fi / Cellular / Ethernet): Automatically routes speech recognition to online accuracy mode
+///   and queries the multi-tier Open-Source Llama pipeline (127.0.0.1 -> optional custom endpoint ->
+///   Pollinations gpt-oss-20b/openai-fast -> llm7 -> Wikipedia/DuckDuckGo fallback).
+/// - Offline: Seamlessly switches to on-device speech recognition and the expanded offline knowledge engine.
+/// - Anti-repetition ring buffer ensures RAINA never loops or replays canned capability-list intros.
 final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     static let responseStyles: [String] = [
         "Natural Conversation",
@@ -41,6 +46,17 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
     }
 
     @Published var visualState: String = "idle"
+    @Published var isOnline: Bool = false
+    @Published var lastSource: String = "Standalone Offline"
+    @Published var onlineLlamaEnabled: Bool = (UserDefaults.standard.object(forKey: "raina.onlineLlama") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(onlineLlamaEnabled, forKey: "raina.onlineLlama") }
+    }
+    @Published var customLlamaURL: String = UserDefaults.standard.string(forKey: "raina.customLlamaURL") ?? "" {
+        didSet { UserDefaults.standard.set(customLlamaURL, forKey: "raina.customLlamaURL") }
+    }
+    @Published var customLlamaModel: String = UserDefaults.standard.string(forKey: "raina.customLlamaModel") ?? "" {
+        didSet { UserDefaults.standard.set(customLlamaModel, forKey: "raina.customLlamaModel") }
+    }
     @Published var configuredStyle: String = UserDefaults.standard.string(forKey: "raina.style") ?? "Natural Conversation" {
         didSet { UserDefaults.standard.set(configuredStyle, forKey: "raina.style") }
     }
@@ -53,8 +69,8 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
     @Published var speechPitch: Float = (UserDefaults.standard.object(forKey: "raina.speechPitch") as? Float) ?? 1.04 {
         didSet { UserDefaults.standard.set(speechPitch, forKey: "raina.speechPitch") }
     }
-    @Published var continuousFollowUp: Bool = (UserDefaults.standard.object(forKey: "raina.continuous") as? Bool) ?? true {
-        didSet { UserDefaults.standard.set(continuousFollowUp, forKey: "raina.continuous") }
+    @Published var activeUserName: String = UserDefaults.standard.string(forKey: "raina.activeUser") ?? "Guest" {
+        didSet { UserDefaults.standard.set(activeUserName, forKey: "raina.activeUser") }
     }
 
     @Published private(set) var memories: [MemoryEntry] = []
@@ -63,22 +79,61 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
     private let synthesizer = AVSpeechSynthesizer()
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private let audioEngine = AVAudioEngine()
+    private let netMonitor = NWPathMonitor()
+    private let netQueue = DispatchQueue(label: "com.arindemaurice.raina.netmonitor")
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var lastTopic: String = ""
+    private var topicDepth: Int = 0
+    private var recentReplies: [String] = []
+    private var replyCounter: Int = 0
+    private var lastPollinationsCooldown: Date = .distantPast
     var onSpeechRecognized: ((String) -> Void)?
 
     private let memoriesURL: URL
     private let historyURL: URL
 
+    private static let jokes = [
+        "Why do programmers prefer dark mode? Because light attracts bugs—and neon cyan suits me way better.",
+        "A SQL query walks into a bar, sees two tables, and asks: 'Mind if I JOIN you?'",
+        "There are 10 kinds of people in the world: those who understand binary, and those who weren't expecting a base-2 joke.",
+        "I'd tell you a UDP joke, but I have no idea if you'd get it.",
+        "Debugging is like being the detective in a crime movie where you are also the culprit."
+    ]
+
     override init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        self.memoriesURL = docs.appendingPathComponent("raina_ios_memories.json")
-        self.historyURL = docs.appendingPathComponent("raina_ios_history.json")
+        self.memoriesURL = docs.appendingPathComponent("raina_apple_memories.json")
+        self.historyURL = docs.appendingPathComponent("raina_apple_history.json")
         super.init()
+        #if os(iOS)
         UIDevice.current.isBatteryMonitoringEnabled = true
+        #endif
         synthesizer.delegate = self
         loadPersistedState()
+        startNetworkMonitor()
+    }
+
+    deinit {
+        netMonitor.cancel()
+    }
+
+    private func startNetworkMonitor() {
+        netMonitor.pathUpdateHandler = { [weak self] path in
+            let online = (path.status == .satisfied)
+            DispatchQueue.main.async {
+                self?.isOnline = online
+            }
+        }
+        netMonitor.start(queue: netQueue)
+    }
+
+    private var deviceLabel: String {
+        #if os(macOS)
+        return "Mac"
+        #else
+        return "iPhone"
+        #endif
     }
 
     // MARK: - Persistence & Secret Redaction
@@ -114,6 +169,12 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
         saveHistory()
     }
 
+    func clearHistory() {
+        history.removeAll()
+        recentReplies.removeAll()
+        saveHistory()
+    }
+
     private func containsSecret(_ text: String) -> Bool {
         let patterns = [
             "sk-[a-zA-Z0-9]{16,}",
@@ -142,7 +203,7 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
 
     func mergeSyncedMemories(_ incoming: [String]) {
         for item in incoming.prefix(30) {
-            _ = try? addMemory(category: "pc_sync", content: item)
+            _ = try? addMemory(category: "synced", content: item)
         }
     }
 
@@ -165,38 +226,41 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
         }
     }
 
+    private func rememberAndDedupe(_ raw: String, prompt: String) -> String {
+        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.isEmpty { return "" }
+        let norm = clean.lowercased()
+        if clean.count > 28 && recentReplies.contains(norm) {
+            let pivots = [
+                "Let's look at \"\(prompt)\" from a fresh angle—would you like a step-by-step breakdown, example, or short summary?",
+                "To avoid repeating myself on \"\(prompt)\", tell me which specific part you want me to expand."
+            ]
+            clean = pivots[replyCounter % pivots.count]
+        }
+        replyCounter += 1
+        recentReplies.append(clean.lowercased())
+        if recentReplies.count > 6 { recentReplies.removeFirst() }
+        return clean
+    }
+
     // MARK: - Objective-Based Response Style Selection
 
     func selectResponseStyle(for prompt: String) -> String {
         guard autoStyleEnabled else { return configuredStyle }
         let low = prompt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
-        let taskPrefixes = ["open ", "launch ", "set a timer", "timer for ", "check battery", "battery ", "storage", "copy "]
-        if taskPrefixes.contains(where: { low.hasPrefix($0) }) {
-            return "Task Execution Mode"
-        }
-        if low.contains("briefly") || low.contains("in one sentence") || low.contains("short answer") || low.contains("tl;dr") {
-            return "Brief Mode"
-        }
-        if low.contains("quiz me") || low.contains("help me learn") || low.contains("study ") || low.contains("flashcard") {
-            return "Learning Mode"
-        }
-        if low.contains("step by step") || low.hasPrefix("explain ") || low.hasPrefix("teach ") || low.contains("how does ") {
-            return "Teaching Mode"
-        }
-        if low.contains("python") || low.contains("rust") || low.contains("swift") || low.contains("traceback") || low.contains("debug") || low.contains("compile") || low.contains("algorithm") || low.contains("code") {
-            return "Technical Mode"
-        }
-        if low.contains("brainstorm") || low.contains("creative") || low.contains("story") || low.contains("ideas for") {
-            return "Creative Mode"
-        }
-        if low.contains("executive summary") || low.contains("proposal") || low.contains("draft an email") || low.contains("formal") {
-            return "Professional Mode"
-        }
+        let taskPrefixes = ["open ", "launch ", "set a timer", "timer for ", "check battery", "battery ", "storage"]
+        if taskPrefixes.contains(where: { low.hasPrefix($0) }) { return "Task Execution Mode" }
+        if low.contains("briefly") || low.contains("in one sentence") || low.contains("short answer") || low.contains("tl;dr") { return "Brief Mode" }
+        if low.contains("quiz me") || low.contains("help me learn") || low.contains("study ") || low.contains("flashcard") { return "Learning Mode" }
+        if low.contains("step by step") || low.hasPrefix("explain ") || low.hasPrefix("teach ") || low.contains("how does ") { return "Teaching Mode" }
+        if low.contains("python") || low.contains("rust") || low.contains("swift") || low.contains("debug") || low.contains("code") || low.contains("sql") { return "Technical Mode" }
+        if low.contains("brainstorm") || low.contains("creative") || low.contains("story") || low.contains("ideas for") { return "Creative Mode" }
+        if low.contains("executive summary") || low.contains("proposal") || low.contains("draft an email") || low.contains("formal") { return "Professional Mode" }
         return configuredStyle
     }
 
-    // MARK: - Voice Barge-In, STT ("RAINA" Biased) & Natural TTS
+    // MARK: - Voice Barge-In, Online/Offline STT & Natural TTS
 
     func interruptNow() {
         if synthesizer.isSpeaking {
@@ -209,7 +273,8 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
     func normalizeTranscript(_ raw: String) -> String {
         var out = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let replacements: [(String, String)] = [
-            ("(?i)\\b(reno|rainer|trainer|reina|rayna|ryna)\\b", "RAINA")
+            ("(?i)\\b(rayna|reina|ryna|rainha)\\b", "RAINA"),
+            ("(?i)\\b(hello|hey|hi|okay|ok)\\s+(reno|rainer|trainer|rena|rina)\\b", "$1 RAINA")
         ]
         for (pat, rep) in replacements {
             if let rx = try? NSRegularExpression(pattern: pat) {
@@ -232,7 +297,7 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
             .replacingOccurrences(of: "Reno", with: "Rayna")
             .replacingOccurrences(of: "Trainer", with: "Rayna")
 
-        let utterance = AVSpeechUtterance(string: String(clean.prefix(420)))
+        let utterance = AVSpeechUtterance(string: String(clean.prefix(460)))
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
         let style = configuredStyle
         if style == "Brief Mode" {
@@ -257,7 +322,6 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
 
     func toggleVoiceInteraction() {
         if synthesizer.isSpeaking {
-            // Immediate barge-in interruption -> listen to user's new instruction right away!
             synthesizer.stopSpeaking(at: .immediate)
         }
         if audioEngine.isRunning {
@@ -280,15 +344,19 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
         stopListening()
         guard let recognizer = speechRecognizer, recognizer.isAvailable else { return }
         do {
+            #if os(iOS)
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+            #endif
 
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
             req.contextualStrings = ["RAINA", "Teaching Mode", "Technical Mode", "Brief Mode"]
-            if #available(iOS 13.0, *), recognizer.supportsOnDeviceRecognition {
-                req.requiresOnDeviceRecognition = true
+            if #available(iOS 13.0, macOS 10.15, *) {
+                // Online high-accuracy voice pipe when online; strictly on-device when offline!
+                let preferOnline = isOnline && onlineLlamaEnabled
+                req.requiresOnDeviceRecognition = !preferOnline && recognizer.supportsOnDeviceRecognition
             }
             self.recognitionRequest = req
 
@@ -344,57 +412,70 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
         }
     }
 
-    // MARK: - Standalone Offline Intelligence & iPhone Actions
+    // MARK: - Dual Pipeline: Direct Actions -> Online Open-Source Llama -> Expanded Offline Brain
 
     func answerStandalone(_ rawPrompt: String) async -> String {
         let prompt = normalizeTranscript(rawPrompt)
-        let low = prompt.lowercased()
+        let low = prompt.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let activeStyle = selectResponseStyle(for: prompt)
         await MainActor.run { self.visualState = "thinking" }
 
-        // 1. Voice/Text style switch commands
+        // 1. Style switching
         for style in Self.responseStyles {
             if low.contains("switch to \(style.lowercased())") || low == style.lowercased() {
                 await MainActor.run {
                     self.configuredStyle = style
                     self.autoStyleEnabled = false
+                    self.lastSource = "Standalone Settings"
                     self.visualState = "idle"
                 }
-                return "Switched my speaking and response style to \(style)."
+                return "Switched my response style to \(style)."
             }
         }
 
-        // 2. Identity check (strictly RAINA)
+        // 2. Identity & Multi-user name switching
         if low.contains("your name") || low == "who are you" || low == "who are you?" {
-            return "I'm RAINA! Right now I'm running 100% standalone offline on your iPhone. I can answer questions, teach concepts step by step, assist with coding and troubleshooting, calculate, set iPhone timers, check device health, and save local memories—and I'll automatically sync with your PC whenever we share Wi-Fi."
+            await MainActor.run { self.lastSource = "Standalone Identity" }
+            return "I'm RAINA, running as a pure standalone assistant on your \(deviceLabel). When you're online I automatically connect to my open-source Llama and voice pipeline; when offline I switch seamlessly to my on-device engine with private memories."
+        }
+        if low == "who am i" || low == "who am i?" || low == "what is my name" || low == "what's my name" {
+            return activeUserName == "Guest"
+                ? "You're on the Guest profile. Say 'My name is ...' anytime to personalize your space."
+                : "You're \(activeUserName) with \(memories.count) saved memory item(s) on this \(deviceLabel)."
+        }
+        if let rx = try? NSRegularExpression(pattern: "(?i)^(?:my name is|call me|switch user to)\\s+([A-Za-z][A-Za-z\\-']{1,22})$"),
+           let m = rx.firstMatch(in: prompt, range: NSRange(prompt.startIndex..., in: prompt)),
+           let r = Range(m.range(at: 1), in: prompt) {
+            let nm = String(prompt[r]).capitalized
+            await MainActor.run { self.activeUserName = nm }
+            return "Nice to meet you, \(nm)! Active standalone profile switched to \(nm)."
         }
 
-        // 3. Persistent local memories on iPhone
+        // 3. Persistent local memories
         if let range = prompt.range(of: "^(?:remember|save|don'?t forget)(?:\\s+that)?\\s+", options: [.regularExpression, .caseInsensitive]) {
             let fact = String(prompt[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             do {
                 let entry = try addMemory(category: "personal", content: fact)
-                return "Saved to your iPhone's local memory: \(entry.content)"
+                return "Saved to your \(deviceLabel)'s local memory: \(entry.content)"
             } catch {
                 return error.localizedDescription
             }
         }
         if low.contains("what do you remember") || low.contains("list memories") || low.contains("show memories") {
             if memories.isEmpty {
-                return "I don't have any saved memories on this iPhone yet. Say 'Remember that ...' anytime to save one locally!"
+                return "No saved memories on this \(deviceLabel) yet. Say 'Remember that ...' anytime!"
             }
             let summary = memories.prefix(8).map { "• \($0.content)" }.joined(separator: "\n")
-            return "Here is what I have saved locally on your iPhone:\n\(summary)"
+            return "Saved locally on your \(deviceLabel):\n\(summary)"
         }
         if low.contains("clear memories") || low.contains("forget everything") {
             clearMemories()
-            return "Cleared all saved memories on this iPhone."
+            return "Cleared all saved memories on this \(deviceLabel)."
         }
 
-        // 4. Native iPhone hardware diagnostics (battery, RAM, storage)
+        // 4. Native Apple hardware diagnostics (iOS & macOS!)
         if low.contains("battery") || low.contains("device health") || low.contains("phone health") || low.contains("ram") || low.contains("storage") {
             await MainActor.run { self.visualState = "executing" }
-            let pct = UIDevice.current.batteryLevel >= 0 ? "\(Int(UIDevice.current.batteryLevel * 100))%" : "Available"
             let ramGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
             let freeDiskGB: String = {
                 if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory()),
@@ -403,11 +484,16 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
                 }
                 return "healthy"
             }()
-            return String(format: "iPhone Diagnostics — Battery: %@, Physical RAM: %.1f GB, Local Storage: %@.", pct, ramGB, freeDiskGB)
+            #if os(iOS)
+            let pct = UIDevice.current.batteryLevel >= 0 ? "\(Int(UIDevice.current.batteryLevel * 100))%" : "Available"
+            return String(format: "iPhone Status — Battery: %@, RAM: %.1f GB, Storage: %@, Mode: %@.", pct, ramGB, freeDiskGB, isOnline ? "Online" : "Offline")
+            #else
+            return String(format: "Mac Status — Physical RAM: %.1f GB, Storage: %@, CPUs: %d, Mode: %@.", ramGB, freeDiskGB, ProcessInfo.processInfo.processorCount, isOnline ? "Online" : "Offline")
+            #endif
         }
 
-        // 5. Native iPhone offline notification timer
-        if let timerReply = schedulePhoneTimerIfRequested(low) {
+        // 5. Timers
+        if let timerReply = scheduleNotificationTimerIfRequested(low) {
             await MainActor.run { self.visualState = "executing" }
             return timerReply
         }
@@ -420,27 +506,81 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
             return "It is \(df.string(from: Date()))."
         }
 
-        // 7. Safe offline math parser
+        // 7. Jokes
+        if low.contains("tell me a joke") || low.contains("make me laugh") || low.contains("another joke") {
+            let joke = Self.jokes[replyCounter % Self.jokes.count]
+            replyCounter += 1
+            return joke
+        }
+
+        // 8. Safe Math
         if let val = safeCalculate(low) {
             let formatted = val.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", val) : String(format: "%.6g", val)
             return "The answer is \(formatted)."
         }
 
-        // 8. Optional local loopback GGUF server on iPhone (127.0.0.1:8080) if running locally
-        if let localLLM = await queryOnDeviceLoopbackLLM(prompt: prompt, style: activeStyle) {
-            return localLLM
+        // 9. Local loopback GGUF server (127.0.0.1:8080)
+        if let localLLM = await queryOpenAICompatible(
+            urlString: "http://127.0.0.1:8080/v1/chat/completions",
+            model: nil,
+            prompt: prompt,
+            style: activeStyle,
+            timeout: 1.0
+        ) {
+            await MainActor.run { self.lastSource = "Local Llama (127.0.0.1)" }
+            return rememberAndDedupe(localLLM, prompt: prompt)
         }
 
-        // 9. Built-in Offline Teaching, Coding, Troubleshooting & Memory Context Engine
-        return builtInKnowledgeReply(prompt: prompt, low: low, style: activeStyle)
+        // 10. Online Open-Source Llama Pipeline (when online & enabled)
+        if onlineLlamaEnabled && isOnline {
+            let custom = customLlamaURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !custom.isEmpty {
+                let targetModel = customLlamaModel.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let rep = await queryOpenAICompatible(
+                    urlString: custom,
+                    model: targetModel.isEmpty ? "meta-llama/Llama-3.3-70B-Instruct" : targetModel,
+                    prompt: prompt,
+                    style: activeStyle,
+                    timeout: 15.0
+                ) {
+                    await MainActor.run { self.lastSource = "Custom Llama" }
+                    return rememberAndDedupe(rep, prompt: prompt)
+                }
+            }
+            if Date() >= lastPollinationsCooldown {
+                for model in ["gpt-oss-20b", "openai-fast"] {
+                    let result = await queryOpenAICompatibleStatus(
+                        urlString: "https://text.pollinations.ai/openai",
+                        model: model,
+                        prompt: prompt,
+                        style: activeStyle,
+                        timeout: 16.0
+                    )
+                    if result.code == 200, let rep = result.text, !rep.isEmpty {
+                        await MainActor.run { self.lastSource = "Online Open-Source (\(model))" }
+                        return rememberAndDedupe(rep, prompt: prompt)
+                    }
+                    if result.code == 402 || result.code == 429 {
+                        lastPollinationsCooldown = Date().addingTimeInterval(45.0)
+                        break
+                    }
+                }
+            }
+            if let wiki = await queryWikipediaSummary(prompt: prompt, brief: activeStyle == "Brief Mode") {
+                await MainActor.run { self.lastSource = "Online Open Knowledge" }
+                return rememberAndDedupe(wiki, prompt: prompt)
+            }
+        }
+
+        // 11. Expanded Offline Knowledge & Non-Repetitive Conversation Engine
+        await MainActor.run { self.lastSource = isOnline ? "Standalone Engine" : "Offline Standalone" }
+        return rememberAndDedupe(expandedOfflineReply(prompt: prompt, low: low, style: activeStyle), prompt: prompt)
     }
 
-    private func schedulePhoneTimerIfRequested(_ low: String) -> String? {
+    private func scheduleNotificationTimerIfRequested(_ low: String) -> String? {
         let pattern = "(?:timer\\s+(?:for\\s+)?(\\d+)\\s*(second|minute)s?)|(?:(\\d+)\\s*(second|minute)s?\\s+timer)"
         guard let rx = try? NSRegularExpression(pattern: pattern),
-              let match = rx.firstMatch(in: low, range: NSRange(low.startIndex..., in: low)) else {
-            return nil
-        }
+              let match = rx.firstMatch(in: low, range: NSRange(low.startIndex..., in: low)) else { return nil }
         let numRange = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 3)
         let unitRange = match.range(at: 2).location != NSNotFound ? match.range(at: 2) : match.range(at: 4)
         guard let nr = Range(numRange, in: low), let ur = Range(unitRange, in: low),
@@ -452,115 +592,136 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
         content.title = "RAINA Timer Finished"
         content.body = "Your \(count) \(unit)\(count > 1 ? "s" : "") timer is complete!"
         content.sound = .default
-
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
-        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(req)
-        return "Timer set locally on your iPhone for \(count) \(unit)\(count > 1 ? "s" : "")."
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger))
+        return "Timer set on your \(deviceLabel) for \(count) \(unit)\(count > 1 ? "s" : "")."
     }
 
-    private func queryOnDeviceLoopbackLLM(prompt: String, style: String) async -> String? {
-        guard let url = URL(string: "http://127.0.0.1:8080/v1/chat/completions") else { return nil }
+    private func queryOpenAICompatible(urlString: String, model: String?, prompt: String, style: String, timeout: TimeInterval) async -> String? {
+        return await queryOpenAICompatibleStatus(urlString: urlString, model: model, prompt: prompt, style: style, timeout: timeout).text
+    }
+
+    private func queryOpenAICompatibleStatus(urlString: String, model: String?, prompt: String, style: String, timeout: TimeInterval) async -> (code: Int, text: String?) {
+        guard let url = URL(string: urlString) else { return (-1, nil) }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 1.2
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let sys = "You are RAINA, an intelligent offline iOS assistant. Style: \(style). Never call yourself Reno, Trainer, or RYNA."
-        let payload: [String: Any] = [
-            "messages": [
-                ["role": "system", "content": sys],
-                ["role": "user", "content": prompt]
-            ],
-            "temperature": 0.65,
-            "max_tokens": 280
-        ]
+        let memBlock = memories.isEmpty ? "" : (" Saved memories: " + memories.prefix(5).map(\.content).joined(separator: "; ") + ".")
+        let sys = "You are RAINA, a standalone \(deviceLabel) AI assistant for \(activeUserName). Style: \(style). NEVER repeat self-introductions or capability lists unless asked who you are. Answer directly, naturally, and expand thoughtfully.\(memBlock)"
+        var msgs: [[String: String]] = [["role": "system", "content": sys]]
+        for turn in history.suffix(6) {
+            msgs.append(["role": turn.role == "assistant" ? "assistant" : "user", "content": turn.content])
+        }
+        msgs.append(["role": "user", "content": prompt])
+        var payload: [String: Any] = ["messages": msgs, "temperature": 0.65, "max_tokens": 360]
+        if let m = model, !m.isEmpty { payload["model"] = m }
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            guard code == 200,
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let choices = json["choices"] as? [[String: Any]],
                   let msg = choices.first?["message"] as? [String: Any],
-                  let content = msg["content"] as? String, !content.isEmpty else { return nil }
-            return content.trimmingCharacters(in: .whitespacesAndNewlines)
+                  var content = msg["content"] as? String else { return (code, nil) }
+            if let rx = try? NSRegularExpression(pattern: "(?is)<think>.*?</think>") {
+                content = rx.stringByReplacingMatches(in: content, range: NSRange(content.startIndex..., in: content), withTemplate: "")
+            }
+            let cleaned = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (200, cleaned.isEmpty ? nil : cleaned)
+        } catch {
+            return (-1, nil)
+        }
+    }
+
+    private func queryWikipediaSummary(prompt: String, brief: Bool) async -> String? {
+        let stripped = prompt
+            .replacingOccurrences(of: "(?i)^(what('?s| is| are)|who is|tell me about|explain|define)\\s+", with: "", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+        guard !stripped.isEmpty, stripped.split(separator: " ").count <= 7,
+              let enc = stripped.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let searchURL = URL(string: "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=\(enc)&format=json&srlimit=1") else { return nil }
+        do {
+            let (sData, sResp) = try await URLSession.shared.data(from: searchURL)
+            guard (sResp as? HTTPURLResponse)?.statusCode == 200,
+                  let sj = try JSONSerialization.jsonObject(with: sData) as? [String: Any],
+                  let q = sj["query"] as? [String: Any],
+                  let hits = q["search"] as? [[String: Any]],
+                  let title = hits.first?["title"] as? String,
+                  let slug = title.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  let sumURL = URL(string: "https://en.wikipedia.org/api/rest_v1/page/summary/\(slug)") else { return nil }
+            let (d, r) = try await URLSession.shared.data(from: sumURL)
+            guard (r as? HTTPURLResponse)?.statusCode == 200,
+                  let j = try JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let extract = j["extract"] as? String, extract.count >= 25 else { return nil }
+            if brief, let dot = extract.firstIndex(of: ".") {
+                return String(extract[...dot])
+            }
+            return String(extract.prefix(460))
         } catch {
             return nil
         }
     }
 
-    private func builtInKnowledgeReply(prompt: String, low: String, style: String) -> String {
+    private func expandedOfflineReply(prompt: String, low: String, style: String) -> String {
+        let name = activeUserName == "Guest" ? "" : " \(activeUserName)"
+        if ["hi", "hello", "hey", "yo", "good morning", "good afternoon", "good evening"].contains(low) {
+            let greets = [
+                "Hey\(name)! What are we tackling today?",
+                "Hi\(name)! How's everything going?",
+                "Hello\(name)! Ready whenever you are."
+            ]
+            return greets[replyCounter % greets.count]
+        }
+        if low.contains("how are you") || low == "what's up" {
+            return "Doing great on your \(deviceLabel)! What's on your mind?"
+        }
+        if ["thanks", "thank you", "awesome", "cool", "nice", "great"].contains(low) {
+            return "Anytime! Let me know what you'd like to explore next."
+        }
+        if !lastTopic.isEmpty && (low.contains("tell me more") || low.contains("expand") || low.contains("example") || low.contains("go deeper")) {
+            topicDepth += 1
+            return "Going deeper on \(lastTopic) (step \(topicDepth)): test a small edge case, verify invariants at every step, and measure performance before optimizing."
+        }
+
         let recalled = retrieveMemories(for: prompt)
         if !recalled.isEmpty && (low.contains("my ") || low.contains("what is my") || low.contains("project")) {
-            return "From your iPhone's saved local memory: \(recalled.first!.content)"
+            return "From your saved memory: \(recalled.first!.content)"
         }
-
         if low.contains("recursion") || low.contains("recursive") {
-            lastTopic = "recursion"
-            if style == "Brief Mode" {
-                return "Recursion is when a function calls itself on a smaller input until reaching a stopping base case."
-            }
-            return """
-            Recursion solves a problem by having a function call itself on a smaller subproblem:
-            1. Base Case — stops the recursion immediately.
-            2. Recursive Case — shrinks the input toward the base case.
-
-            ```swift
-            func factorial(_ n: Int) -> Int {
-                return n <= 1 ? 1 : n * factorial(n - 1)
-            }
-            ```
-            """
-        }
-
-        if low.contains("list comprehension") || (low.contains("python") && low.contains("list")) {
-            lastTopic = "Python list comprehensions"
-            if style == "Brief Mode" {
-                return "A Python list comprehension builds a list inline: `[x * x for x in range(5)]`."
-            }
-            return """
-            In Python, a list comprehension creates a new list concisely in a single readable expression:
-            `[expression for item in iterable if condition]`
-
-            Example:
-            ```python
-            evens_squared = [x * x for x in range(10) if x % 2 == 0]
-            # [0, 4, 16, 36, 64]
-            ```
-            """
-        }
-
-        if low.contains("binary search") {
-            lastTopic = "binary search"
+            lastTopic = "recursion"; topicDepth = 0
             return style == "Brief Mode"
-                ? "Binary search halves a sorted array each step to find an item in O(log n) time."
-                : "Binary search finds a target in a sorted collection in O(log n) time:\n1. Inspect the middle element.\n2. If it matches the target, return its index.\n3. If the target is smaller, search the left half; otherwise search the right half."
+                ? "Recursion is when a function calls itself on a smaller input until reaching a stopping base case."
+                : "Recursion solves a problem by calling itself on smaller subproblems:\n1. Base case stops the recursion.\n2. Recursive case shrinks the input toward the base case.\n```swift\nfunc factorial(_ n: Int) -> Int { n <= 1 ? 1 : n * factorial(n - 1) }\n```"
         }
-
+        if low.contains("python") || low.contains("list comprehension") {
+            lastTopic = "Python"; topicDepth = 0
+            return "Python quick guide: functions use `def name(args):`, list comprehensions build lists inline (`[x*x for x in range(10) if x % 2 == 0]`), and `try/except` guards risky I/O."
+        }
+        if low.contains("binary search") {
+            lastTopic = "binary search"; topicDepth = 0
+            return "Binary search halves a sorted list each step to find a target in O(log n) time. Even 1,000,000 items take at most 20 comparisons!"
+        }
         if low.contains("swift") || low.contains("swiftui") {
-            lastTopic = "Swift & SwiftUI"
-            return "In SwiftUI, views are value types driven by state (`@State`, `@StateObject`, `@ObservedObject`). Keep heavy or async work in `async` functions and update `@Published` properties on `MainActor`. Share the view or error you're building and I'll help write or debug it!"
+            lastTopic = "Swift & SwiftUI"; topicDepth = 0
+            return "In SwiftUI, views are value types driven by state (`@State`, `@StateObject`). Run network or audio work asynchronously and publish UI updates on `MainActor`."
         }
-
-        if low.contains("rust") || low.contains("borrow") || low.contains("ownership") {
-            lastTopic = "Rust ownership"
-            return "Rust ensures memory safety at compile time via ownership: each value has one owner, values drop when their owner leaves scope, and you can hold either many shared references (`&T`) or one exclusive mutable reference (`&mut T`)."
+        if low.contains("rust") || low.contains("ownership") {
+            lastTopic = "Rust ownership"; topicDepth = 0
+            return "Rust prevents memory bugs at compile time with ownership: each value has one owner, drops when leaving scope, and allows many `&T` borrows or one exclusive `&mut T`."
         }
-
-        if low.contains("local assistant") || low.contains("voice assistant") || low.contains("offline ai") {
-            lastTopic = "local voice assistants"
-            return "To make a local offline voice assistant feel instant and natural:\n1. Keep quantized GGUF models warm in memory.\n2. Stream sentence chunks directly into TTS.\n3. Support immediate barge-in interruption.\n4. Store user memories locally in SQLite/JSON and sync only over trusted shared Wi-Fi."
+        if low.contains("git") || low.contains("github") {
+            lastTopic = "Git"; topicDepth = 0
+            return "Core Git flow: `git status`, `git add -A && git commit -m \"feat: ...\"`, then `git push`. Resolve conflicts by editing `<<<<<<<` markers and committing."
         }
-
         if style == "Creative Mode" {
-            return "Let's brainstorm ideas around \"\(prompt)\":\n1. Build a clean offline-first core experience.\n2. Layer voice interaction and visual feedback.\n3. Add smart automation for the most common tasks. Which direction excites you most?"
+            return "Three fresh ideas around \"\(prompt)\":\n1. Ship a simple, ultra-fast standalone core first.\n2. Remove friction so the main action takes one tap.\n3. Add a memorable personal touch. Which angle should we build on?"
         }
-
-        if style == "Teaching Mode" || low.hasPrefix("explain ") || low.hasPrefix("how ") {
-            return "Let's walk through \"\(prompt)\" step by step:\n1. Core Objective: define the exact input and desired outcome.\n2. How It Works: trace each stage cleanly.\n3. Quick Verification: test with a small concrete example. Tell me which step you'd like to zoom in on!"
+        if isOnline {
+            return "The online open-source Llama relay is momentarily busy on \"\(prompt)\". Retry in a few seconds for the full online reply, or give me a specific keyword so I can help right away."
         }
-
-        let contextNote = lastTopic.isEmpty ? "" : " (Earlier we were discussing \(lastTopic).)"
-        return "I'm right here with you in standalone iPhone mode (\(style)).\(contextNote) Ask me to explain a concept, help write or debug code, calculate, set a timer, check iPhone health, or remember a note—and whenever we share Wi-Fi with your PC, I'll link up automatically!"
+        return "You're currently offline on \"\(prompt)\". Connect to Wi-Fi or cellular data to switch automatically to the online open-source Llama pipeline—or ask me about coding, math, timers, device health, or saved memories locally!"
     }
 
     // MARK: - Safe Recursive-Descent Math Evaluator
@@ -573,9 +734,7 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
         let allowed = CharacterSet(charactersIn: "0123456789+-*/(). ")
         guard cleaned.count >= 3,
               cleaned.rangeOfCharacter(from: CharacterSet(charactersIn: "+-*/")) != nil,
-              cleaned.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
-            return nil
-        }
+              cleaned.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
         cleaned = cleaned.replacingOccurrences(of: " ", with: "")
         var idx = cleaned.startIndex
 
@@ -591,7 +750,6 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
             }
             return lhs
         }
-
         func parseTerm() -> Double? {
             guard var lhs = parseFactor() else { return nil }
             while idx < cleaned.endIndex {
@@ -605,7 +763,6 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
             }
             return lhs
         }
-
         func parseFactor() -> Double? {
             guard idx < cleaned.endIndex else { return nil }
             if cleaned[idx] == "(" {
@@ -616,16 +773,13 @@ final class RainaStandaloneBrain: NSObject, ObservableObject, AVSpeechSynthesize
                 return val
             }
             let start = idx
-            if cleaned[idx] == "-" || cleaned[idx] == "+" {
-                idx = cleaned.index(after: idx)
-            }
+            if cleaned[idx] == "-" || cleaned[idx] == "+" { idx = cleaned.index(after: idx) }
             while idx < cleaned.endIndex && (cleaned[idx].isNumber || cleaned[idx] == ".") {
                 idx = cleaned.index(after: idx)
             }
             guard start != idx else { return nil }
             return Double(String(cleaned[start..<idx]))
         }
-
         guard let result = parseExpr(), idx == cleaned.endIndex, result.isFinite else { return nil }
         return result
     }

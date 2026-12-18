@@ -32,6 +32,7 @@ public class RobotView extends View {
     public boolean talking = false;
     public boolean thinking = false;
     public boolean walking = false;
+    public float micLevel = 0f;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -139,9 +140,10 @@ public class RobotView extends View {
 
         if ("listening".equals(visualState)) {
             float sonar = (t * 0.85f) % 1.0f;
-            float sw = hw * (1.0f + sonar * 0.65f);
-            p.setAlpha((int) (200 * (1f - sonar)));
-            c.drawOval(new RectF(cx - sw, h * 0.92f - 14, cx + sw, h * 0.92f + 14), p);
+            float boost = Math.max(0f, Math.min(0.45f, micLevel * 0.45f));
+            float sw = hw * (1.0f + sonar * 0.65f + boost);
+            p.setAlpha((int) (210 * (1f - sonar)));
+            c.drawOval(new RectF(cx - sw, h * 0.92f - 14 - boost * 10f, cx + sw, h * 0.92f + 14 + boost * 10f), p);
         } else if ("executing".equals(visualState)) {
             p.setAlpha(235);
             p.setStrokeWidth(Math.max(4f, minDim * 0.01f));

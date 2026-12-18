@@ -87,7 +87,7 @@ self.addEventListener('fetch', (e) => {
 });
 """
 
-MOBILE_STANDALONE_HTML = """<!DOCTYPE html>
+MOBILE_STANDALONE_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -96,28 +96,26 @@ MOBILE_STANDALONE_HTML = """<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="RAINA">
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/api/avatar.png">
-<link rel="apple-touch-icon" href="/api/avatar.png">
-<title>RAINA — Standalone iOS &amp; Mobile Companion</title>
+<title>RAINA — Standalone iOS &amp; macOS App</title>
 <style>
   :root { --bg:#060d19; --card:#0b1629; --inp:#10203a; --bd:#1e3a5f; --cy:#22d3ee; --tx:#eef5ff; --mu:#94a3b8; --gr:#34d399; --am:#fbbf24; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--tx); display:flex; flex-direction:column; min-height:100dvh; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--tx); display:flex; flex-direction:column; min-height:100dvh; }
   header { padding:12px 16px; background:var(--card); border-bottom:1px solid var(--bd); display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:10; }
   .brand { font-weight:800; letter-spacing:.6px; font-size:16px; display:flex; align-items:center; gap:8px; }
   .dot { width:9px; height:9px; border-radius:50%; background:var(--cy); box-shadow:0 0 8px var(--cy); }
-  .dot.wifi { background:var(--gr); box-shadow:0 0 8px var(--gr); }
-  .pill { font-size:11px; color:var(--cy); background:var(--inp); padding:4px 9px; border-radius:99px; border:1px solid var(--bd); font-weight:700; }
-  main { flex:1; padding:12px; max-width:560px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
-  .hero { background:radial-gradient(circle at 50% 35%, #112a4a 0%, var(--card) 72%); border:1px solid var(--bd); border-radius:16px; padding:12px; text-align:center; cursor:pointer; }
+  .dot.online { background:var(--gr); box-shadow:0 0 8px var(--gr); }
+  .pill { font-size:11px; color:var(--cy); background:var(--inp); padding:4px 10px; border-radius:99px; border:1px solid var(--bd); font-weight:700; cursor:pointer; }
+  .pill.online { color:var(--gr); border-color:rgba(52,211,153,.45); }
+  main { flex:1; padding:12px; max-width:620px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .hero { background:radial-gradient(circle at 50% 35%, #112a4a 0%, var(--card) 72%); border:1px solid var(--bd); border-radius:16px; padding:12px; text-align:center; cursor:pointer; user-select:none; }
   .hero img, .hero svg { width:118px; height:118px; object-fit:contain; filter:drop-shadow(0 6px 14px rgba(34,211,238,.38)); transition:transform .25s; }
   .hero.listening img, .hero.listening svg { transform:scale(1.06); filter:drop-shadow(0 0 20px #38bdf8); }
   .sub { font-size:11px; color:var(--mu); margin-top:4px; }
   .row { display:flex; gap:6px; overflow-x:auto; padding-bottom:2px; }
   .chip { white-space:nowrap; background:var(--inp); color:var(--tx); border:1px solid var(--bd); border-radius:99px; padding:6px 11px; font-size:11px; font-weight:700; cursor:pointer; }
   .chip.active { background:var(--cy); color:#04101f; border-color:var(--cy); }
-  .chat { background:var(--card); border:1px solid var(--bd); border-radius:16px; padding:10px; height:235px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
+  .chat { background:var(--card); border:1px solid var(--bd); border-radius:16px; padding:10px; height:290px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; }
   .msg { padding:9px 12px; border-radius:12px; font-size:14px; line-height:1.42; max-width:88%; white-space:pre-wrap; word-break:break-word; }
   .msg.u { align-self:flex-end; background:#0e3a5d; border:1px solid #1d5d8f; }
   .msg.a { align-self:flex-start; background:var(--inp); border:1px solid var(--bd); }
@@ -126,52 +124,33 @@ MOBILE_STANDALONE_HTML = """<!DOCTYPE html>
   .btn { background:var(--inp); color:var(--cy); border:1px solid var(--bd); border-radius:12px; padding:10px 13px; font-weight:700; font-size:13px; cursor:pointer; }
   .btn.pri { background:var(--cy); color:#04101f; border-color:var(--cy); }
   .btn.mic.on { background:#ef4444; color:#fff; border-color:#ef4444; }
-  .card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:10px; }
-  .card h3 { margin:0 0 8px; font-size:11px; color:var(--cy); letter-spacing:.7px; }
-  .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
-  .grid button { padding:9px 4px; font-size:12px; }
-  .hidden { display:none !important; }
+  .btn.stop { background:#3b1d28; color:#f87171; border-color:#6b2a3b; }
   footer { text-align:center; font-size:10px; color:var(--mu); padding:8px; }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot" id="dot"></span>RAINA</div>
-  <div class="pill" id="st">STANDALONE READY</div>
+  <div class="brand"><span class="dot" id="dot"></span>RAINA v1.1.0</div>
+  <button type="button" class="pill" id="st" onclick="toggleOnlinePipe()">STANDALONE READY</button>
 </header>
 <main>
   <div class="hero" id="heroStage" onclick="toggleMic()">
     __AVATAR_STAGE__
-    <div class="sub" id="info">Standalone Offline Mode · Tap RAINA to talk (auto-links on shared Wi-Fi)</div>
+    <div class="sub" id="info">Standalone Mode (iOS &amp; macOS) · Tap RAINA to talk</div>
   </div>
 
   <div class="row" id="styleRow"></div>
 
-  <div class="chat" id="chat">
-    <div class="msg a">Hi, I'm RAINA! I work 100% standalone offline right on your phone—ask me questions, learn step-by-step, get coding help, calculate, or save memories. When we share Wi-Fi with your PC, I'll link up automatically!</div>
-  </div>
+  <div class="chat" id="chat"></div>
 
   <form class="bar" onsubmit="sendChat(event)">
     <button type="button" class="btn mic" id="micBtn" onclick="toggleMic()">🎤</button>
-    <input id="inp" placeholder="Ask RAINA anything (works offline)..." autocomplete="off">
+    <input id="inp" placeholder="Ask RAINA anything..." autocomplete="off">
     <button type="submit" class="btn pri">Send</button>
+    <button type="button" class="btn stop" onclick="stopSpeech()">■</button>
   </form>
-
-  <div class="card hidden" id="pcCard">
-    <h3>SHARED WI-FI PC REMOTE (AUTO-CONNECTED)</h3>
-    <div class="grid">
-      <button class="btn" onclick="quick('volume_up')">🔊 Vol +</button>
-      <button class="btn" onclick="quick('volume_down')">🔉 Vol -</button>
-      <button class="btn" onclick="quick('mute')">🔇 Mute</button>
-      <button class="btn" onclick="quick('desktop')">🖥 Desktop</button>
-      <button class="btn" onclick="quick('screenshot')">📸 Screen</button>
-      <button class="btn" onclick="quick('health')">💚 Health</button>
-      <button class="btn" onclick="quick('pose','sit')">🪑 Sit</button>
-      <button class="btn" onclick="quick('pose','walk')">🚶 Walk</button>
-    </div>
-  </div>
 </main>
-<footer>RAINA · Created by Arinde Maurice · iPhone Tip: Share → "Add to Home Screen" for full offline standalone app</footer>
+<footer>RAINA v1.1.0 · Pure Standalone (iOS &amp; macOS) · Cross-device joining is planned for a future release</footer>
 <script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('/sw.js').catch(()=>{});
@@ -179,16 +158,22 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 
 const STYLES = ['Natural Conversation','Teaching Mode','Technical Mode','Professional Mode','Task Execution Mode','Learning Mode','Creative Mode','Brief Mode'];
 let activeStyle = localStorage.getItem('raina_style') || 'Natural Conversation';
+let activeUser = localStorage.getItem('raina_user') || 'Guest';
 let memories = JSON.parse(localStorage.getItem('raina_memories') || '[]');
 let history = JSON.parse(localStorage.getItem('raina_history') || '[]');
-let wifiLinked = false;
+let onlinePipeEnabled = localStorage.getItem('raina_online_pipe') !== 'false';
+let recentReplies = [];
+let replyCounter = 0;
 let lastTopic = '';
+let topicDepth = 0;
+let pollinationsCooldown = 0;
 
 const styleRow = document.getElementById('styleRow');
 function renderStyles(){
   styleRow.innerHTML = '';
   STYLES.forEach(s => {
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'chip' + (s === activeStyle ? ' active' : '');
     b.textContent = s;
     b.onclick = () => { activeStyle = s; localStorage.setItem('raina_style', s); renderStyles(); };
@@ -196,6 +181,27 @@ function renderStyles(){
   });
 }
 renderStyles();
+
+function refreshNetBadge(){
+  const online = navigator.onLine && onlinePipeEnabled;
+  const dot = document.getElementById('dot');
+  const st = document.getElementById('st');
+  const info = document.getElementById('info');
+  dot.classList.toggle('online', online);
+  st.classList.toggle('online', online);
+  st.textContent = online ? 'ONLINE · LLAMA + VOICE' : (navigator.onLine ? 'OFFLINE MODE (MANUAL)' : 'OFFLINE · STANDALONE');
+  info.textContent = online
+    ? 'Pure Standalone (iOS & macOS) · Online Open-Source Llama & Voice Pipe Active'
+    : 'Pure Standalone (iOS & macOS) · Expanded Offline Brain Active';
+}
+function toggleOnlinePipe(){
+  onlinePipeEnabled = !onlinePipeEnabled;
+  localStorage.setItem('raina_online_pipe', String(onlinePipeEnabled));
+  refreshNetBadge();
+}
+window.addEventListener('online', refreshNetBadge);
+window.addEventListener('offline', refreshNetBadge);
+refreshNetBadge();
 
 const chat = document.getElementById('chat');
 const inp = document.getElementById('inp');
@@ -206,108 +212,199 @@ function addMsg(txt, cls){
   chat.appendChild(d);
   chat.scrollTop = chat.scrollHeight;
 }
+addMsg(
+  navigator.onLine && onlinePipeEnabled
+    ? "Hey! I'm RAINA running standalone on your device with my online open-source Llama & voice pipeline ready. Ask me anything or tap my avatar to speak!"
+    : "Hey! I'm RAINA running standalone offline right here. Tap my avatar to speak, learn, code, calculate, convert units, set timers, or save memories.",
+  'a'
+);
 
+function stopSpeech(){
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+}
 function speakAloud(text){
   if (!window.speechSynthesis) return;
   window.speechSynthesis.cancel();
-  const clean = text.replace(/```[\\s\\S]*?```/g, ' Here is the code example. ').replace(/RAINA/g, 'Rayna');
-  const u = new SpeechSynthesisUtterance(clean.slice(0, 340));
+  const clean = text.replace(/```[\s\S]*?```/g, ' Here is the code example. ').replace(/[`*_#]/g, '').replace(/RAINA/g, 'Rayna');
+  const u = new SpeechSynthesisUtterance(clean.slice(0, 420));
   u.rate = activeStyle === 'Brief Mode' ? 1.06 : (activeStyle === 'Teaching Mode' ? 0.96 : 1.0);
   window.speechSynthesis.speak(u);
 }
 
-// --- 100% Standalone On-Phone Offline Brain (Used whenever NOT sharing Wi-Fi with PC) ---
-const KB = [
-  {keys:['recursion','recursive'], teach:'Recursion is when a function solves a problem by calling itself on a smaller version of that same problem.\\n1. Base Case: stops the recursion.\\n2. Recursive Step: reduces the input toward the base case.\\nExample in Python:\\n```python\\ndef factorial(n):\\n    return 1 if n <= 1 else n * factorial(n - 1)\\n```', brief:'Recursion is when a function calls itself with a smaller input until it hits a stopping base case.'},
-  {keys:['binary search'], teach:'Binary search finds an item in a sorted list in O(log n) time:\\n1. Check the middle element.\\n2. If equal to target, done!\\n3. If target is smaller, search the left half; otherwise search the right half.\\nExample: finding 42 in 1,000,000 sorted items takes at most 20 checks!', brief:'Binary search repeatedly halves a sorted array to find a target in O(log n) time.'},
-  {keys:['list comprehension','comprehension'], teach:'A Python list comprehension builds a new list concisely in one readable line:\\n`[expression for item in iterable if condition]`\\nExample: `squares = [x*x for x in range(6) if x % 2 == 0]` -> `[0, 4, 16]`.', brief:'List comprehensions create lists concisely, e.g. `[x*x for x in nums]`.'},
-  {keys:['python','loop','function','class','dict'], teach:'In Python, functions use `def name(args):`, dictionaries store key-value pairs `{\"k\": v}`, and classes group state + behavior. Tell me the exact script or bug you are working on and I will write or debug it with you!', brief:'Python uses clean indentation, `def` for functions, and rich built-in types like `list`, `dict`, and `set`.'},
-  {keys:['rust','ownership','borrow'], teach:'Rust guarantees memory safety without a garbage collector through Ownership:\\n1. Every value has one owner.\\n2. When the owner goes out of scope, the value is dropped.\\n3. You can have either many immutable references (`&T`) OR one mutable reference (`&mut T`).', brief:'Rust enforces memory safety at compile time via ownership, borrowing (`&T` / `&mut T`), and lifetimes.'},
-  {keys:['git','commit','branch'], teach:'Core Git workflow:\\n1. `git status` (inspect changes)\\n2. `git checkout -b feature-x` (create branch)\\n3. `git add -A && git commit -m \"message\"`\\n4. `git push -u origin feature-x`.', brief:'Use `git add -A`, `git commit -m \"...\"`, and `git push` to save and publish commits.'}
+const JOKES = [
+  "Why do programmers prefer dark mode? Because light attracts bugs—and neon cyan suits me way better.",
+  "A SQL query walks into a bar, sees two tables, and asks: 'Mind if I JOIN you?'",
+  "There are 10 kinds of people in the world: those who understand binary, and those who weren't expecting a base-2 joke.",
+  "I'd tell you a UDP joke, but I have no idea if you'd get it."
 ];
 
-function standaloneReply(raw){
-  const t = raw.trim();
-  const low = t.toLowerCase();
+const KB = [
+  {keys:['recursion','recursive'], topic:'recursion', teach:'Recursion solves a problem by calling itself on smaller subproblems:\n1. Base case stops the calls.\n2. Recursive step shrinks the input.\nExample:\n```python\ndef factorial(n):\n    return 1 if n <= 1 else n * factorial(n - 1)\n```', brief:'Recursion is when a function calls itself on a smaller input until reaching a base case.'},
+  {keys:['binary search'], topic:'binary search', teach:'Binary search finds a target in a sorted list in O(log n) time:\n1. Inspect the middle element.\n2. Match? Done.\n3. Smaller -> left half; larger -> right half.', brief:'Binary search halves a sorted list each step in O(log n) time.'},
+  {keys:['list comprehension','comprehension'], topic:'Python', teach:'A Python list comprehension builds a list inline:\n`squares = [x*x for x in range(6) if x % 2 == 0]` -> `[0, 4, 16]`.', brief:'List comprehensions build filtered/mapped lists in one readable line.'},
+  {keys:['python','loop','function','class','dict'], topic:'Python', teach:'Python uses clean indentation, `def` for functions, `dict` for key-value pairs, and `try/except` for error handling. Tell me the exact bug or snippet you want help with!', brief:'Python emphasizes readability with clean syntax and rich built-in types.'},
+  {keys:['rust','ownership','borrow'], topic:'Rust', teach:'Rust ensures memory safety at compile time via ownership: one owner per value, automatic drop on scope exit, and either many `&T` borrows or one mutable `&mut T`.', brief:'Rust enforces memory safety at compile time via ownership and borrowing.'},
+  {keys:['git','commit','branch','github'], topic:'Git', teach:'Core Git workflow: `git status`, `git add -A && git commit -m "feat: ..."`, then `git push`. Resolve merge conflicts by editing `<<<<<<<` markers and committing.', brief:'Use `git status`, `git add -A`, `git commit`, and `git push`.'},
+  {keys:['sql','database','sqlite'], topic:'SQL', teach:'SQL tips: always use parameterized queries (`?`), index columns used in `WHERE`/`JOIN`, and wrap multi-step writes in transactions.', brief:'Use parameterized queries and proper indexes for safe, fast SQL.'},
+  {keys:['big o','complexity','sorting'], topic:'Big O', teach:'Common complexities: O(1) lookup, O(log n) binary search, O(n) single pass, O(n log n) merge/timsort, O(n^2) nested loops.', brief:'O(1) < O(log n) < O(n) < O(n log n) < O(n^2).'}
+];
 
-  if (/^(what('?s| is) your name|who are you)/.test(low)) {
-    return "I'm RAINA! Right now I'm running 100% standalone on your phone. I can teach concepts, help with programming, calculate, remember notes & preferences locally, and automatically sync with your PC whenever we share Wi-Fi.";
+function dedupeReply(candidate, prompt){
+  let clean = (candidate || '').trim();
+  const norm = clean.toLowerCase();
+  if (clean.length > 28 && recentReplies.includes(norm)) {
+    const pivots = [
+      'Let\'s look at "' + prompt + '" from a fresh angle—would you like an example, step-by-step breakdown, or quick summary?',
+      'To avoid repeating myself on "' + prompt + '", tell me which specific part you want me to expand.'
+    ];
+    clean = pivots[replyCounter % pivots.length];
   }
-  const remMatch = t.match(/^(?:remember|save|don'?t forget)(?:\\s+that)?\\s+(.+)$/i);
+  replyCounter++;
+  recentReplies.push(clean.toLowerCase());
+  if (recentReplies.length > 6) recentReplies.shift();
+  return clean;
+}
+
+function tryDirectOrOffline(raw){
+  const t = raw.trim();
+  const low = t.toLowerCase().replace(/[.!?]+$/,'').trim();
+
+  if (/^(what('?s| is) your name|who are you|introduce yourself)$/.test(low)) {
+    return "I'm RAINA, running standalone right here on your device. When you're online I automatically pipe questions through my open-source Llama & voice pipeline; when offline I switch seamlessly to my on-device brain with private local memories.";
+  }
+  const userMatch = t.match(/^(?:my name is|call me|switch user to)\s+([A-Za-z][A-Za-z\-']{1,22})$/i);
+  if (userMatch) {
+    activeUser = userMatch[1];
+    localStorage.setItem('raina_user', activeUser);
+    return "Nice to meet you, " + activeUser + "! Switched your standalone profile.";
+  }
+  if (/^(hi|hello|hey|yo|good morning|good afternoon|good evening)$/.test(low)) {
+    const nm = activeUser === 'Guest' ? '' : ' ' + activeUser;
+    const gs = ["Hey" + nm + "! What are we tackling?", "Hi" + nm + "! How's your day going?", "Hello" + nm + "! Ready when you are."];
+    return gs[replyCounter % gs.length];
+  }
+  if (/^(how are you|what's up)$/.test(low)) {
+    return "Doing great and running smoothly in standalone mode! What's on your mind?";
+  }
+  if (/^(thanks|thank you|awesome|nice|cool|great)$/.test(low)) {
+    return "Anytime! Let me know what you want to dive into next.";
+  }
+  if (/joke|make me laugh/.test(low)) {
+    return JOKES[replyCounter % JOKES.length];
+  }
+  const remMatch = t.match(/^(?:remember|save|don'?t forget)(?:\s+that)?\s+(.+)$/i);
   if (remMatch) {
     const fact = remMatch[1].trim();
     if (!memories.includes(fact)) { memories.unshift(fact); localStorage.setItem('raina_memories', JSON.stringify(memories.slice(0,50))); }
-    return "Saved to your phone's local memory: " + fact;
+    return "Saved locally: " + fact + ".";
   }
   if (/what do you remember|list memories|show memories/.test(low)) {
-    return memories.length ? ("Saved on this phone: " + memories.join('; ')) : "I don't have any saved phone memories yet—say 'Remember that ...' anytime!";
+    return memories.length ? ("Saved locally: " + memories.join('; ')) : "No saved memories yet—say 'Remember that ...' anytime.";
   }
   if (/clear memories|forget everything/.test(low)) {
     memories = []; localStorage.setItem('raina_memories', '[]');
-    return "Cleared saved memories on this phone.";
+    return "Cleared all saved local memories.";
   }
   if (/what time|current time|date today|what day/.test(low)) {
     return "It's " + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) + " on " + new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric', year:'numeric'}) + ".";
   }
-  const timerMatch = low.match(/timer\\s+(?:for\\s+)?(\\d+)\\s*(second|minute)s?|(\\d+)\\s*(second|minute)s?\\s+timer/);
+  const timerMatch = low.match(/timer\s+(?:for\s+)?(\d+)\s*(second|minute)s?|(\d+)\s*(second|minute)s?\s+timer/);
   if (timerMatch) {
     const n = parseInt(timerMatch[1] || timerMatch[3], 10);
     const unit = (timerMatch[2] || timerMatch[4]);
     const ms = n * (unit.startsWith('minute') ? 60000 : 1000);
-    setTimeout(() => { const msg = '⏰ Timer finished (' + n + ' ' + unit + ')!'; addMsg(msg, 'a'); speakAloud(msg); }, ms);
-    return 'Timer set on your phone for ' + n + ' ' + unit + (n > 1 ? 's.' : '.');
+    setTimeout(() => { const msg = 'Timer finished (' + n + ' ' + unit + ')!'; addMsg(msg, 'a'); speakAloud(msg); }, ms);
+    return 'Timer set for ' + n + ' ' + unit + (n > 1 ? 's.' : '.');
   }
-  const mathCandidate = low.replace(/^(calculate|compute|what is|what's)\\s+/,'').replace(/[^0-9+\\-*/().% ]/g,'').trim();
-  if (mathCandidate.length >= 3 && /[+\\-*/%]/.test(mathCandidate) && /^[0-9+\\-*/().% ]+$/.test(mathCandidate)) {
+  const mathCandidate = low.replace(/^(calculate|compute|what is|what's)\s+/,'').replace(/[^0-9+\-*/().% ]/g,'').trim();
+  if (mathCandidate.length >= 3 && /[+\-*/%]/.test(mathCandidate) && /^[0-9+\-*/().% ]+$/.test(mathCandidate)) {
     try {
       const val = Function('"use strict"; return (' + mathCandidate + ')')();
       if (typeof val === 'number' && isFinite(val)) return 'The answer is ' + (Number.isInteger(val) ? val : Number(val.toFixed(6))) + '.';
     } catch(e){}
   }
+  return null;
+}
+
+function offlineFallbackReply(raw){
+  const t = raw.trim();
+  const low = t.toLowerCase();
+  if (lastTopic && /tell me more|expand|go deeper|example/.test(low)) {
+    topicDepth++;
+    return 'Going deeper on ' + lastTopic + ' (step ' + topicDepth + '): test edge cases, keep invariants clear, and measure before optimizing.';
+  }
   for (const item of KB) {
     if (item.keys.some(k => low.includes(k))) {
-      lastTopic = item.keys[0];
+      lastTopic = item.topic; topicDepth = 0;
       return activeStyle === 'Brief Mode' ? item.brief : item.teach;
     }
   }
   if (memories.length) {
-    const words = low.split(/\\W+/).filter(w => w.length > 3);
+    const words = low.split(/\W+/).filter(w => w.length > 3);
     const hit = memories.find(m => words.some(w => m.toLowerCase().includes(w)));
-    if (hit) return "From what you asked me to remember locally: " + hit;
+    if (hit) return "From your saved memory: " + hit + ".";
   }
   if (activeStyle === 'Creative Mode') {
-    return "Let's brainstorm around \"" + t + "\":\\n1. Start with the simplest core user experience that works offline.\\n2. Add smart automation for repetitive steps.\\n3. Polish the visual & voice feedback. Which angle should we expand?";
+    return "Let's brainstorm around \"" + t + "\":\n1. Start with a fast standalone core.\n2. Cut friction so the main action takes one tap.\n3. Add a personal touch. Which angle should we expand?";
   }
   if (activeStyle === 'Teaching Mode' || low.startsWith('explain ') || low.startsWith('how ')) {
-    return "Let's break \"" + t + "\" down step by step:\\n1. Core Purpose: identify the exact goal or input/output.\\n2. Mechanism: trace how each stage transforms the state.\\n3. Practical Check: test with a concrete small example. Ask me about any specific part to dive deeper!";
+    return "Let's break \"" + t + "\" down step by step:\n1. Core Purpose: define the goal.\n2. Mechanism: trace how each step transforms state.\n3. Check: test with one concrete example. Ask about any step to dive deeper!";
   }
-  return "I'm right here with you in standalone mobile mode (" + activeStyle + "). Tell me what topic you'd like to explore, calculate, code, or save to memory—and whenever we're on the same Wi-Fi as your PC, I'll automatically link to your desktop Llama engine too!";
+  return navigator.onLine
+    ? "The online open-source Llama relay is temporarily busy on \"" + t + "\". Retry in a few seconds, or give me one more keyword so I can help locally."
+    : "Offline right now for \"" + t + "\". Reconnect to Wi-Fi or data to switch to the online open-source Llama pipe automatically—or ask about coding, math, timers, or memories locally!";
 }
 
-async function checkSharedWifi(){
-  if (location.protocol === 'file:') { wifiLinked = false; return; }
-  try {
-    const ctrl = new AbortController();
-    setTimeout(() => ctrl.abort(), 1400);
-    const r = await fetch('/api/status', {signal: ctrl.signal});
-    if (!r.ok) throw new Error('offline');
-    const j = await r.json();
-    const wasLinked = wifiLinked;
-    wifiLinked = true;
-    document.getElementById('dot').classList.add('wifi');
-    document.getElementById('st').textContent = 'SHARED WI-FI · ' + (j.pose || 'LINKED').toUpperCase();
-    document.getElementById('info').textContent = 'Shared Wi-Fi Linked to PC · ' + (j.model || 'Local Llama');
-    document.getElementById('pcCard').classList.remove('hidden');
-    if (!wasLinked && memories.length) {
-      fetch('/api/sync', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({memories})}).catch(()=>{});
+async function queryOnlineLlama(prompt){
+  const sys = "You are RAINA, a standalone assistant for " + activeUser + ". Style: " + activeStyle + ". Never repeat self-introductions or capability lists unless asked who you are. Answer directly and expand thoughtfully.";
+  const messages = [{role:'system', content:sys}].concat(history.slice(-6)).concat([{role:'user', content:prompt}]);
+
+  if (Date.now() >= pollinationsCooldown) {
+    for (const model of ['gpt-oss-20b', 'openai-fast']) {
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), 16000);
+        const r = await fetch('https://text.pollinations.ai/openai', {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({model, messages, temperature:0.65, max_tokens:360}),
+          signal:ctrl.signal
+        });
+        clearTimeout(tm);
+        if (r.status === 402 || r.status === 429) {
+          pollinationsCooldown = Date.now() + 45000;
+          break;
+        }
+        if (r.ok) {
+          const j = await r.json();
+          const txt = (j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+          const cleaned = txt.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+          if (cleaned) return cleaned;
+        }
+      } catch(e){}
     }
-  } catch(e) {
-    wifiLinked = false;
-    document.getElementById('dot').classList.remove('wifi');
-    document.getElementById('st').textContent = 'STANDALONE MODE';
-    document.getElementById('info').textContent = 'Standalone Offline Mode · Tap RAINA to talk';
-    document.getElementById('pcCard').classList.add('hidden');
   }
+
+  try {
+    const topic = prompt.replace(/^(what('?s| is| are)|who is|tell me about|explain|define)\s+/i, '').replace(/[?!.,]+$/g,'').trim();
+    if (topic && topic.split(/\s+/).length <= 7) {
+      const sr = await fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&origin=*&srsearch=' + encodeURIComponent(topic) + '&format=json&srlimit=1');
+      if (sr.ok) {
+        const sj = await sr.json();
+        const hit = sj && sj.query && sj.query.search && sj.query.search[0];
+        if (hit && hit.title) {
+          const wr = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(hit.title.replace(/ /g, '_')));
+          if (wr.ok) {
+            const wj = await wr.json();
+            if (wj && wj.extract && wj.type !== 'disambiguation') {
+              return activeStyle === 'Brief Mode' ? wj.extract.split('. ')[0] + '.' : wj.extract.slice(0, 460);
+            }
+          }
+        }
+      }
+    }
+  } catch(e){}
+  return null;
 }
 
 async function sendChat(e){
@@ -315,36 +412,27 @@ async function sendChat(e){
   const t = inp.value.trim();
   if(!t) return;
   inp.value = '';
+  stopSpeech();
   addMsg(t, 'u');
-  if (wifiLinked) {
-    try {
-      const r = await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:t, style:activeStyle})});
-      if (r.ok) {
-        const j = await r.json();
-        const rep = j.reply || 'Done.';
-        addMsg(rep, 'a');
-        speakAloud(rep);
-        return;
-      }
-    } catch(err) { wifiLinked = false; }
-  }
-  const localRep = standaloneReply(t);
-  addMsg(localRep, 'a');
-  speakAloud(localRep);
-}
 
-async function quick(action, value){
-  if (!wifiLinked) return;
-  try {
-    const r = await fetch('/api/quick', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, value})});
-    const j = await r.json();
-    if(j.detail) { addMsg(j.detail, 'a'); speakAloud(j.detail); }
-  } catch(e){}
+  let rep = tryDirectOrOffline(t);
+  if (!rep && navigator.onLine && onlinePipeEnabled) {
+    rep = await queryOnlineLlama(t);
+  }
+  if (!rep) {
+    rep = offlineFallbackReply(t);
+  }
+  rep = dedupeReply(rep, t);
+  history.push({role:'user', content:t}, {role:'assistant', content:rep});
+  if (history.length > 30) history = history.slice(-30);
+  localStorage.setItem('raina_history', JSON.stringify(history));
+  addMsg(rep, 'a');
+  speakAloud(rep);
 }
 
 let rec = null;
 function toggleMic(){
-  if (window.speechSynthesis && window.speechSynthesis.speaking) { window.speechSynthesis.cancel(); }
+  stopSpeech();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(!SR){ inp.focus(); return; }
   const btn = document.getElementById('micBtn');
@@ -352,15 +440,13 @@ function toggleMic(){
   if(rec){ rec.stop(); rec = null; btn.classList.remove('on'); stage.classList.remove('listening'); return; }
   rec = new SR();
   rec.lang = 'en-US';
+  rec.interimResults = false;
   btn.classList.add('on');
   stage.classList.add('listening');
   rec.onresult = (ev) => { inp.value = ev.results[0][0].transcript; sendChat(); };
   rec.onend = () => { btn.classList.remove('on'); stage.classList.remove('listening'); rec = null; };
   rec.start();
 }
-
-checkSharedWifi();
-setInterval(checkSharedWifi, 4500);
 </script>
 </body>
 </html>

@@ -44,7 +44,8 @@ MEMORY_TAG_RE = re.compile(r"\[MEMORY:\s*(.+?)\s*\]", re.IGNORECASE)
 THINK_TAG_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 
 REPETITIVE_INTRO_RE = re.compile(
-    r"(?:this is what i'?m able to do|not able to help you with local assistant|i'?m reno\b|i am reno\b)",
+    r"(?:this is what i'?m able to do|not able to help you with local assistant|i'?m reno\b|i am reno\b|"
+    r"i'?m raina\s*\(|i can calculate math|i can do coding.*tell you the time|tell you the time,\s*open apps)",
     re.IGNORECASE,
 )
 

@@ -1,7 +1,11 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-/// Renders all 7 RAINA Robot Chassis Variants and 7 Smooth Visual States on iOS.
+/// Renders all 7 RAINA Robot Chassis Variants and 7 Smooth Visual States on BOTH iOS and macOS.
 /// Author: Arinde Maurice
 struct RobotStageView: View {
     let robotID: String
@@ -45,12 +49,23 @@ struct RobotStageView: View {
         return Self.robots.first(where: { $0.id == robotID })?.asset ?? "raina_stand"
     }
 
-    private func loadBundleSprite(_ name: String) -> UIImage? {
-        if let img = UIImage(named: name) { return img }
-        if let path = Bundle.main.path(forResource: name, ofType: "png") {
-            return UIImage(contentsOfFile: path)
+    @ViewBuilder
+    private func spriteImage(_ name: String) -> some View {
+        #if canImport(UIKit)
+        if let img = UIImage(named: name) ?? Bundle.main.path(forResource: name, ofType: "png").flatMap({ UIImage(contentsOfFile: $0) }) {
+            Image(uiImage: img).resizable().scaledToFit()
+        } else {
+            Image(systemName: "sparkles").resizable().scaledToFit().foregroundStyle(stateGlowColor)
         }
-        return nil
+        #elseif canImport(AppKit)
+        if let img = NSImage(named: name) ?? Bundle.main.path(forResource: name, ofType: "png").flatMap({ NSImage(contentsOfFile: $0) }) {
+            Image(nsImage: img).resizable().scaledToFit()
+        } else {
+            Image(systemName: "sparkles").resizable().scaledToFit().foregroundStyle(stateGlowColor)
+        }
+        #else
+        Image(systemName: "sparkles").resizable().scaledToFit().foregroundStyle(stateGlowColor)
+        #endif
     }
 
     var body: some View {
@@ -76,20 +91,10 @@ struct RobotStageView: View {
                         .frame(width: 158, height: 158)
                         .scaleEffect(floatUp ? 1.04 : 0.96)
 
-                    if let uiImg = loadBundleSprite(activeSpriteName) {
-                        Image(uiImage: uiImg)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 138, height: 138)
-                            .shadow(color: stateGlowColor.opacity(0.65), radius: 14)
-                            .offset(y: floatUp ? -5 : 5)
-                    } else {
-                        Image(systemName: "sparkles")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 72, height: 72)
-                            .foregroundStyle(stateGlowColor)
-                    }
+                    spriteImage(activeSpriteName)
+                        .frame(width: 138, height: 138)
+                        .shadow(color: stateGlowColor.opacity(0.65), radius: 14)
+                        .offset(y: floatUp ? -5 : 5)
                 }
 
                 Text(visualState.uppercased() + " · TAP TO SPEAK")

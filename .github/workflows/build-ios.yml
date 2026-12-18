@@ -1,4 +1,4 @@
-name: Build Standalone RAINA iOS (.ipa)
+name: Build Standalone RAINA iOS (.ipa) & macOS SwiftUI App
 
 on:
   push:
@@ -9,13 +9,21 @@ on:
       - ".github/workflows/build-ios.yml"
   workflow_dispatch:
 
+concurrency:
+  group: raina-apple-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-ios-ipa:
     name: Build Standalone RAINA iOS IPA (macOS Xcode)
     runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - name: Checkout RAINA Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -32,21 +40,35 @@ jobs:
             -scheme RAINA \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
+            -derivedDataPath build_ios \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Package RAINA-iOS-1.0.0-Unsigned.ipa
+      - name: Package RAINA-iOS-1.1.0-Unsigned.ipa
         working-directory: apps/ios_companion
         run: |
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/RAINA.app Payload/
-          zip -r9 RAINA-iOS-1.0.0-Unsigned.ipa Payload
+          cp -R build_ios/Build/Products/Release-iphoneos/RAINA.app Payload/
+          zip -r9 RAINA-iOS-1.1.0-Unsigned.ipa Payload
 
-      - name: Upload RAINA iOS IPA Artifact
-        uses: actions/upload-artifact@v4
+      - name: Build Native macOS SwiftUI Companion
+        working-directory: apps/ios_companion
+        run: |
+          xcodebuild clean build \
+            -project RAINA.xcodeproj \
+            -scheme RAINA_macOS \
+            -configuration Release \
+            -derivedDataPath build_macos \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO
+          ditto -c -k --sequesterRsrc --keepParent build_macos/Build/Products/Release/RAINA.app RAINA-macOS-SwiftUI-1.1.0.zip
+
+      - name: Upload RAINA Apple Standalone Artifacts
+        uses: actions/upload-artifact@v7
         with:
-          name: RAINA-iOS-1.0.0-Unsigned-IPA
-          path: apps/ios_companion/RAINA-iOS-1.0.0-Unsigned.ipa
+          name: RAINA-Apple-1.1.0-Standalone
+          path: |
+            apps/ios_companion/RAINA-iOS-1.1.0-Unsigned.ipa
+            apps/ios_companion/RAINA-macOS-SwiftUI-1.1.0.zip
           retention-days: 90
