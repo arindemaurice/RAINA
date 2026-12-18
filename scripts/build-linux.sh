@@ -42,13 +42,16 @@ APPDATA_XML="$(cat <<EOF
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-Proprietary</project_license>
   <name>RAINA</name>
-  <summary>Offline Desktop AI Robot Companion &amp; Local Computer Agent</summary>
+  <summary>Offline Desktop AI Robot Companion and Local Computer Agent</summary>
   <description>
     <p>RAINA is a standalone, offline-first AI robot companion powered locally by llama.cpp, faster-whisper, and Rust with zero cloud APIs.</p>
   </description>
   <launchable type="desktop-id">raina.desktop</launchable>
   <url type="homepage">https://github.com/arindemaurice/RAINA</url>
-  <developer_name>Arinde Maurice</developer_name>
+  <developer id="com.arindemaurice">
+    <name>Arinde Maurice</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
   <releases>
     <release version="${VERSION}" date="2026-12-18"/>
   </releases>
@@ -66,7 +69,7 @@ mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/opt/RAINA" "${DEB_ROOT}/usr/bin" \
          "${DEB_ROOT}/usr/share/metainfo"
 cp -a dist/RAINA/* "${DEB_ROOT}/opt/RAINA/"
 cp "robot/appearance/assets/raina_head.png" "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps/raina.png"
-printf '%s\n' "${APPDATA_XML}" > "${DEB_ROOT}/usr/share/metainfo/raina.appdata.xml"
+printf '%s\n' "${APPDATA_XML}" > "${DEB_ROOT}/usr/share/metainfo/com.arindemaurice.raina.metainfo.xml"
 
 cat > "${DEB_ROOT}/usr/bin/raina" <<'EOF'
 #!/usr/bin/env bash
@@ -157,7 +160,7 @@ Terminal=false
 Categories=Utility;Accessibility;
 StartupWMClass=RAINA
 DESKTOP
-cat > %{buildroot}/usr/share/metainfo/raina.appdata.xml <<'METAINFO'
+cat > %{buildroot}/usr/share/metainfo/com.arindemaurice.raina.metainfo.xml <<'METAINFO'
 ${APPDATA_XML}
 METAINFO
 
@@ -170,7 +173,7 @@ rm -rf /opt/RYNA /usr/bin/ryna /usr/share/applications/ryna.desktop 2>/dev/null 
 /usr/bin/raina
 /usr/share/applications/raina.desktop
 /usr/share/icons/hicolor/256x256/apps/raina.png
-/usr/share/metainfo/raina.appdata.xml
+/usr/share/metainfo/com.arindemaurice.raina.metainfo.xml
 EOF
     rpmbuild --define "_topdir ${RPM_TOP}" -bb "${RPM_TOP}/SPECS/raina.spec"
     find "${RPM_TOP}/RPMS" -name '*.rpm' -exec cp {} "dist/linux/RAINA-${VERSION}-${RELEASE}.x86_64.rpm" \;
@@ -187,7 +190,7 @@ if command -v zstd >/dev/null 2>&1; then
              "${ARCH_STAGE}/usr/share/metainfo"
     cp -a dist/RAINA/* "${ARCH_STAGE}/opt/RAINA/"
     cp "robot/appearance/assets/raina_head.png" "${ARCH_STAGE}/usr/share/icons/hicolor/256x256/apps/raina.png"
-    printf '%s\n' "${APPDATA_XML}" > "${ARCH_STAGE}/usr/share/metainfo/raina.appdata.xml"
+    printf '%s\n' "${APPDATA_XML}" > "${ARCH_STAGE}/usr/share/metainfo/com.arindemaurice.raina.metainfo.xml"
     cat > "${ARCH_STAGE}/usr/bin/raina" <<'EOF'
 #!/usr/bin/env bash
 exec /opt/RAINA/RAINA "$@"
@@ -235,13 +238,13 @@ else
     echo "[WARN] zstd not found; skipping Arch .pkg.tar.zst build"
 fi
 
-# 5. Universal Linux .AppImage with AppStream metadata
+# 5. Universal Linux .AppImage with validated AppStream metadata
 APPDIR="$(mktemp -d)/RAINA.AppDir"
-mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/share/metainfo" "${APPDIR}/usr/share/icons/hicolor/256x256/apps"
+mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/share/metainfo" "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/icons/hicolor/256x256/apps"
 cp -a dist/RAINA/* "${APPDIR}/usr/bin/"
 cp "robot/appearance/assets/raina_head.png" "${APPDIR}/raina.png"
 cp "robot/appearance/assets/raina_head.png" "${APPDIR}/usr/share/icons/hicolor/256x256/apps/raina.png"
-printf '%s\n' "${APPDATA_XML}" > "${APPDIR}/usr/share/metainfo/raina.appdata.xml"
+printf '%s\n' "${APPDATA_XML}" > "${APPDIR}/usr/share/metainfo/com.arindemaurice.raina.metainfo.xml"
 cat > "${APPDIR}/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
@@ -257,6 +260,7 @@ Icon=raina
 Categories=Utility;
 Terminal=false
 EOF
+cp "${APPDIR}/raina.desktop" "${APPDIR}/usr/share/applications/raina.desktop"
 
 if ! command -v appimagetool >/dev/null 2>&1; then
     curl -fsSL https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o /tmp/appimagetool
